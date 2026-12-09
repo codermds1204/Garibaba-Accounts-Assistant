@@ -1,17 +1,11 @@
 {
-  "firestore": [
-    {
-      "database": "ai-studio-android-ledgersn-9fe8e3b2-18d0-4050-bad6-31335b97109a",
-      "rules": "firestore.rules"
-    }
-  ],
-  "emulators": {
-    "firestore": {
-      "host": "127.0.0.1",
-      "port": 8085
-    },
-    "ui": {
-      "enabled": false
-    }
+  "hosting": {
+    "public": "public",
+
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
   }
 }
