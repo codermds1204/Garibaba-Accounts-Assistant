@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "public": "public/assets/aistudio",
+    "public": "public",
 
     "ignore": [
       "firebase.json",
