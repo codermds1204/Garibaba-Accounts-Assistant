@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Garibaba Finance</string>
+    <string name="tagline_auth">Snap daily sales &amp; expense screenshots.\nKeep a crystal-clear balance.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="nav_overview">Overview</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_insights">Insights</string>
+    <string name="nav_audit">Audit</string>
+    <string name="action_scan_screenshots">Scan Screenshots</string>
+    <string name="action_manual_entry">Manual Entry</string>
+    <string name="action_save_entries">Save to Ledger</string>
+    <string name="action_start_day">Start Day</string>
+    <string name="action_close_day">Close &amp; Reconcile Day</string>
+    <string name="action_export">Export</string>
+    <string name="action_sign_out">Sign Out</string>
+    <string name="empty_ledger_title">Your Daily Ledger Awaits</string>
+    <string name="empty_ledger_subtitle">Pick screenshots of online sales, courier COD payouts, Meta ads, or vendor bills. Garibaba Finance extracts dates, sources, and amounts automatically.</string>
+    <string name="cd_hero_illustration">E-commerce accounting receipt scanning illustration</string>
+    <string name="cd_settings">Store settings and account</string>
+    <string name="cd_export">Export financial report</string>
+    <string name="cd_scan_screenshots">Scan sales or expense screenshots</string>
+    <string name="cd_add_manual">Add manual transaction</string>
+    <string name="cd_delete_entry">Delete entry</string>
+    <string name="cd_close">Close</string>
+</resources>

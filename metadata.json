@@ -1,0 +1,6 @@
+{
+  "name": "Garibaba Finance",
+  "description": "E-commerce accounting assistant that extracts daily sales and expenses from screenshots to track your net balance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

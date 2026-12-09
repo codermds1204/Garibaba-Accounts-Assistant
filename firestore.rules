@@ -1,0 +1,331 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidIsoDate(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isNumber(v) {
+      return v is int || v is float;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidIncomeSource(source) {
+      return source in ['ONLINE_SALES', 'COURIER_COD', 'IN_SHOP_SALES'];
+    }
+
+    function isValidExpenseSource(source) {
+      return source in [
+        'VENDOR_PAYMENTS',
+        'META_ADS',
+        'DELIVERY_INTEGRATION',
+        'INSTALLATION_CHARGES',
+        'PARTNER_WITHDRAWALS'
+      ];
+    }
+
+    function isValidDocumentType(docType) {
+      return docType in ['RECEIPT_SCREENSHOT', 'PAYOUT_STATEMENT', 'MANUAL_RECORD'];
+    }
+
+    function isValidAuditAction(action) {
+      return action in [
+        'DAY_STARTED',
+        'DAY_CLOSED',
+        'ENTRY_ADDED',
+        'SCREENSHOT_SCANNED',
+        'ENTRY_UPDATED',
+        'ENTRY_DELETED',
+        'DATA_EXPORTED',
+        'SETTINGS_UPDATED'
+      ];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.businessName is string &&
+             data.businessName.size() >= 1 &&
+             data.businessName.size() <= 80 &&
+             data.defaultCurrency is string &&
+             data.defaultCurrency.size() >= 1 &&
+             data.defaultCurrency.size() <= 8 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidLedgerEntry(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidIsoDate(data.entryDate) &&
+             data.type is string &&
+             (data.type == 'INCOME' || data.type == 'EXPENSE') &&
+             data.source is string &&
+             ((data.type == 'INCOME' && isValidIncomeSource(data.source)) ||
+              (data.type == 'EXPENSE' && isValidExpenseSource(data.source))) &&
+             isNumber(data.amount) &&
+             data.amount > 0 &&
+             data.amount <= 1000000000 &&
+             data.currencyCode is string &&
+             data.currencyCode.size() >= 1 &&
+             data.currencyCode.size() <= 8 &&
+             data.merchantOrNote is string &&
+             data.merchantOrNote.size() <= 300 &&
+             data.origin is string &&
+             (data.origin == 'SCREENSHOT' || data.origin == 'MANUAL') &&
+             data.documentType is string &&
+             isValidDocumentType(data.documentType) &&
+             data.referenceLabel is string &&
+             data.referenceLabel.size() <= 120 &&
+             data.lastEditedByName is string &&
+             data.lastEditedByName.size() <= 80 &&
+             data.lastEditedByEmail is string &&
+             data.lastEditedByEmail.size() <= 120 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidDaySession(data, userId, sessionDate) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidIsoDate(data.sessionDate) &&
+             data.sessionDate == sessionDate &&
+             data.status is string &&
+             (data.status == 'OPEN' || data.status == 'CLOSED') &&
+             isNumber(data.openingBalance) &&
+             data.openingBalance >= 0 &&
+             data.openingBalance <= 1000000000 &&
+             isNumber(data.closingIncome) &&
+             data.closingIncome >= 0 &&
+             data.closingIncome <= 1000000000 &&
+             isNumber(data.closingExpense) &&
+             data.closingExpense >= 0 &&
+             data.closingExpense <= 1000000000 &&
+             isNumber(data.expectedClosingBalance) &&
+             data.expectedClosingBalance >= -1000000000 &&
+             data.expectedClosingBalance <= 1000000000 &&
+             isNumber(data.actualClosingBalance) &&
+             data.actualClosingBalance >= -1000000000 &&
+             data.actualClosingBalance <= 1000000000 &&
+             isNumber(data.variance) &&
+             data.variance >= -1000000000 &&
+             data.variance <= 1000000000 &&
+             data.currencyCode is string &&
+             data.currencyCode.size() >= 1 &&
+             data.currencyCode.size() <= 8 &&
+             data.openingNote is string &&
+             data.openingNote.size() <= 300 &&
+             data.closingNote is string &&
+             data.closingNote.size() <= 300 &&
+             data.startedByName is string &&
+             data.startedByName.size() <= 80 &&
+             data.closedByName is string &&
+             data.closedByName.size() <= 80 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.action is string &&
+             isValidAuditAction(data.action) &&
+             data.summary is string &&
+             data.summary.size() >= 1 &&
+             data.summary.size() <= 300 &&
+             isNumber(data.amountDelta) &&
+             data.amountDelta >= -1000000000 &&
+             data.amountDelta <= 1000000000 &&
+             data.currencyCode is string &&
+             data.currencyCode.size() >= 1 &&
+             data.currencyCode.size() <= 8 &&
+             isValidIsoDate(data.relatedDate) &&
+             data.actorName is string &&
+             data.actorName.size() >= 1 &&
+             data.actorName.size() <= 80 &&
+             data.actorEmail is string &&
+             data.actorEmail.size() <= 120 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time;
+    }
+
+    // Per-user business profile document
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'businessName', 'defaultCurrency', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'businessName', 'defaultCurrency', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'businessName', 'defaultCurrency', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // User-owned e-commerce ledger entries
+      match /entries/{entryId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'entryDate', 'type', 'source', 'amount',
+                           'currencyCode', 'merchantOrNote', 'origin',
+                           'documentType', 'referenceLabel',
+                           'lastEditedByName', 'lastEditedByEmail',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'entryDate', 'type', 'source', 'amount',
+                           'currencyCode', 'merchantOrNote', 'origin',
+                           'documentType', 'referenceLabel',
+                           'lastEditedByName', 'lastEditedByEmail',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLedgerEntry(incoming(), userId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isOwner(userId) &&
+                         isValidLedgerEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'entryDate', 'type', 'source', 'amount',
+                           'currencyCode', 'merchantOrNote', 'origin',
+                           'documentType', 'referenceLabel',
+                           'lastEditedByName', 'lastEditedByEmail',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
+      }
+
+      // Daily Start Day / Close Day register sessions (CLOSED is terminal)
+      match /daySessions/{sessionDate} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidIsoDate(sessionDate) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidIsoDate(sessionDate) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'sessionDate', 'status', 'openingBalance',
+                           'closingIncome', 'closingExpense', 'expectedClosingBalance',
+                           'actualClosingBalance', 'variance', 'currencyCode',
+                           'openingNote', 'closingNote', 'startedByName', 'closedByName',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'sessionDate', 'status', 'openingBalance',
+                           'closingIncome', 'closingExpense', 'expectedClosingBalance',
+                           'actualClosingBalance', 'variance', 'currencyCode',
+                           'openingNote', 'closingNote', 'startedByName', 'closedByName',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().status == 'OPEN' &&
+                         isValidDaySession(incoming(), userId, sessionDate);
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidIsoDate(sessionDate) &&
+                         isOwner(userId) &&
+                         isValidDaySession(incoming(), userId, sessionDate) &&
+                         existing().status == 'OPEN' &&
+                         incoming().userId == existing().userId &&
+                         incoming().sessionDate == existing().sessionDate &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           // Action: Close Day (transitions OPEN -> CLOSED)
+                           (incoming().status == 'CLOSED' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'status', 'closingIncome', 'closingExpense',
+                              'expectedClosingBalance', 'actualClosingBalance',
+                              'variance', 'closingNote', 'closedByName', 'startedByName', 'updatedAt'
+                            ])) ||
+                           // Action: Adjust opening float while still OPEN
+                           (incoming().status == 'OPEN' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly([
+                              'openingBalance', 'openingNote', 'currencyCode',
+                              'startedByName', 'closedByName', 'updatedAt'
+                            ]))
+                         );
+
+        allow delete: if false;
+      }
+
+      // Immutable append-only audit trail with actor attribution
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'action', 'summary', 'amountDelta',
+                           'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'action', 'summary', 'amountDelta',
+                           'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
+                         ]) &&
+                         isValidAuditLog(incoming(), userId);
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

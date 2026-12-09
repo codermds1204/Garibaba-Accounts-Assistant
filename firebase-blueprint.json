@@ -1,0 +1,312 @@
+{
+  "entities": {
+    "UserBusinessProfile": {
+      "title": "User Business Profile",
+      "description": "Stores the e-commerce seller's business display name and preferred currency settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the document ID."
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Store or business name (1-80 characters)."
+        },
+        "defaultCurrency": {
+          "type": "string",
+          "description": "Default 3-letter ISO currency code such as USD, BDT, INR, EUR, GBP."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() upon profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() upon profile update."
+        }
+      },
+      "required": [
+        "userId",
+        "businessName",
+        "defaultCurrency",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "Ledger Entry",
+      "description": "A daily e-commerce income or expense entry extracted from a transaction screenshot, payout statement, or entered manually, including last editor attribution.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent user document."
+        },
+        "entryDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Transaction date in YYYY-MM-DD format."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["INCOME", "EXPENSE"],
+          "description": "Whether the entry represents business income or an expense."
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "ONLINE_SALES",
+            "COURIER_COD",
+            "IN_SHOP_SALES",
+            "VENDOR_PAYMENTS",
+            "META_ADS",
+            "DELIVERY_INTEGRATION",
+            "INSTALLATION_CHARGES",
+            "PARTNER_WITHDRAWALS"
+          ],
+          "description": "Specific e-commerce income or expense source category."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount for the transaction."
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "Currency code (e.g. USD, BDT, INR, GBP, EUR)."
+        },
+        "merchantOrNote": {
+          "type": "string",
+          "description": "Merchant name, courier name, ad campaign, or accounting note (0-300 characters)."
+        },
+        "origin": {
+          "type": "string",
+          "enum": ["SCREENSHOT", "MANUAL"],
+          "description": "Whether the entry was extracted via AI scan or entered manually."
+        },
+        "documentType": {
+          "type": "string",
+          "enum": ["RECEIPT_SCREENSHOT", "PAYOUT_STATEMENT", "MANUAL_RECORD"],
+          "description": "Tracks whether the source document is a transaction screenshot, courier/gateway payout statement, or manual record."
+        },
+        "referenceLabel": {
+          "type": "string",
+          "description": "Optional payout batch ID, statement number, or order/receipt ID (0-120 characters)."
+        },
+        "lastEditedByName": {
+          "type": "string",
+          "description": "Display name of the authenticated user who created or last edited this entry (0-80 characters)."
+        },
+        "lastEditedByEmail": {
+          "type": "string",
+          "description": "Email address of the authenticated user who created or last edited this entry (0-120 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation and update."
+        }
+      },
+      "required": [
+        "userId",
+        "entryDate",
+        "type",
+        "source",
+        "amount",
+        "currencyCode",
+        "merchantOrNote",
+        "origin",
+        "documentType",
+        "referenceLabel",
+        "lastEditedByName",
+        "lastEditedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DaySession": {
+      "title": "Daily Cash Register Session",
+      "description": "Tracks Start Day opening float and Close Day cash reconciliation totals, variance, and operator names for a specific date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "sessionDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Session date in YYYY-MM-DD format matching the document ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "CLOSED"],
+          "description": "Current register session state; CLOSED is terminal."
+        },
+        "openingBalance": {
+          "type": "number",
+          "description": "Opening cash/drawer balance recorded when starting the day."
+        },
+        "closingIncome": {
+          "type": "number",
+          "description": "Total income recorded on sessionDate when closing the day."
+        },
+        "closingExpense": {
+          "type": "number",
+          "description": "Total expenses recorded on sessionDate when closing the day."
+        },
+        "expectedClosingBalance": {
+          "type": "number",
+          "description": "Calculated expected closing balance (openingBalance + closingIncome - closingExpense)."
+        },
+        "actualClosingBalance": {
+          "type": "number",
+          "description": "Actual counted closing balance entered when closing the day."
+        },
+        "variance": {
+          "type": "number",
+          "description": "Difference between actualClosingBalance and expectedClosingBalance."
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "3-letter currency code for this session."
+        },
+        "openingNote": {
+          "type": "string",
+          "description": "Optional note recorded when starting the day (0-300 characters)."
+        },
+        "closingNote": {
+          "type": "string",
+          "description": "Optional reconciliation note recorded when closing the day (0-300 characters)."
+        },
+        "startedByName": {
+          "type": "string",
+          "description": "Name of the user who opened the day register (0-80 characters)."
+        },
+        "closedByName": {
+          "type": "string",
+          "description": "Name of the user who closed and locked the day register (0-80 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() when the day was started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on start and close."
+        }
+      },
+      "required": [
+        "userId",
+        "sessionDate",
+        "status",
+        "openingBalance",
+        "closingIncome",
+        "closingExpense",
+        "expectedClosingBalance",
+        "actualClosingBalance",
+        "variance",
+        "currencyCode",
+        "openingNote",
+        "closingNote",
+        "startedByName",
+        "closedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "Immutable Audit Log Entry",
+      "description": "Append-only accounting audit trail event recording who made every change across Start Day, Close Day, scans, edits, deletes, and exports.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "DAY_STARTED",
+            "DAY_CLOSED",
+            "ENTRY_ADDED",
+            "SCREENSHOT_SCANNED",
+            "ENTRY_UPDATED",
+            "ENTRY_DELETED",
+            "DATA_EXPORTED",
+            "SETTINGS_UPDATED"
+          ],
+          "description": "Type of accounting action recorded."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable description of the change (1-300 characters)."
+        },
+        "amountDelta": {
+          "type": "number",
+          "description": "Net monetary impact associated with the event (0 if informational)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "Currency code associated with the event."
+        },
+        "relatedDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Relevant accounting date in YYYY-MM-DD format."
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the user who performed the action (1-80 characters)."
+        },
+        "actorEmail": {
+          "type": "string",
+          "description": "Email address of the user who performed the action (0-120 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        }
+      },
+      "required": [
+        "userId",
+        "action",
+        "summary",
+        "amountDelta",
+        "currencyCode",
+        "relatedDate",
+        "actorName",
+        "actorEmail",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserBusinessProfile" },
+      "description": "Per-user e-commerce business profile and currency preferences."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "User-owned e-commerce income and expense ledger entries including screenshot and payout statement metadata."
+    },
+    "/users/{userId}/daySessions/{sessionDate}": {
+      "schema": { "$ref": "#/entities/DaySession" },
+      "description": "Daily Start Day and Close Day register reconciliation records keyed by YYYY-MM-DD."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only accounting audit trail events with actor attribution."
+    }
+  }
+}
