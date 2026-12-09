@@ -1,13 +1,13 @@
 {
   "entities": {
     "UserBusinessProfile": {
-      "title": "User Business Profile",
-      "description": "Stores the e-commerce seller's business display name and preferred currency settings.",
+      "title": "Shared Store Business Profile",
+      "description": "Stores the shared Garibaba Finance store display name and preferred currency settings visible to all signed-in team members.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Owner Firebase Auth UID matching the document ID."
+          "description": "Creator Firebase Auth UID who initialized the shared store profile."
         },
         "businessName": {
           "type": "string",
@@ -37,13 +37,13 @@
       ]
     },
     "LedgerEntry": {
-      "title": "Ledger Entry",
-      "description": "A daily e-commerce income or expense entry extracted from a transaction screenshot, payout statement, or entered manually, including last editor attribution.",
+      "title": "Shared Ledger Entry",
+      "description": "A shared daily e-commerce income or expense entry extracted from a transaction screenshot, payout statement, or entered manually, visible globally to all authenticated team users with last editor attribution.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Owner Firebase Auth UID matching the parent user document."
+          "description": "Creator Firebase Auth UID (immutable once created)."
         },
         "entryDate": {
           "type": "string",
@@ -132,13 +132,13 @@
       ]
     },
     "DaySession": {
-      "title": "Daily Cash Register Session",
-      "description": "Tracks Start Day opening float and Close Day cash reconciliation totals, variance, and operator names for a specific date.",
+      "title": "Shared Daily Cash Register Session",
+      "description": "Tracks shared Start Day opening float and Close Day cash reconciliation totals, variance, and operator names for a specific date across all authenticated team members.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Owner Firebase Auth UID."
+          "description": "Firebase Auth UID of the user who opened the day session (immutable once created)."
         },
         "sessionDate": {
           "type": "string",
@@ -225,13 +225,13 @@
       ]
     },
     "AuditLog": {
-      "title": "Immutable Audit Log Entry",
-      "description": "Append-only accounting audit trail event recording who made every change across Start Day, Close Day, scans, edits, deletes, and exports.",
+      "title": "Shared Immutable Audit Log Entry",
+      "description": "Global append-only accounting audit trail event recording who made every change across Start Day, Close Day, scans, edits, deletes, and exports.",
       "type": "object",
       "properties": {
         "userId": {
           "type": "string",
-          "description": "Owner Firebase Auth UID."
+          "description": "Firebase Auth UID of the user who performed this action."
         },
         "action": {
           "type": "string",
@@ -292,21 +292,21 @@
     }
   },
   "firestore": {
-    "/users/{userId}": {
+    "/settings/{profileId}": {
       "schema": { "$ref": "#/entities/UserBusinessProfile" },
-      "description": "Per-user e-commerce business profile and currency preferences."
+      "description": "Shared global store profile document (store_profile) accessible to all authenticated team users."
     },
-    "/users/{userId}/entries/{entryId}": {
+    "/entries/{entryId}": {
       "schema": { "$ref": "#/entities/LedgerEntry" },
-      "description": "User-owned e-commerce income and expense ledger entries including screenshot and payout statement metadata."
+      "description": "Global shared e-commerce income and expense ledger entries accessible to all authenticated team users without per-user filtering."
     },
-    "/users/{userId}/daySessions/{sessionDate}": {
+    "/daySessions/{sessionDate}": {
       "schema": { "$ref": "#/entities/DaySession" },
-      "description": "Daily Start Day and Close Day register reconciliation records keyed by YYYY-MM-DD."
+      "description": "Global shared daily Start Day and Close Day register reconciliation records keyed by YYYY-MM-DD."
     },
-    "/users/{userId}/auditLogs/{logId}": {
+    "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
-      "description": "Immutable append-only accounting audit trail events with actor attribution."
+      "description": "Global immutable append-only accounting audit trail events with actor attribution across all team members."
     }
   }
 }

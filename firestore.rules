@@ -11,10 +11,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -66,9 +62,8 @@ service cloud.firestore {
       ];
     }
 
-    function isValidUserProfile(data, userId) {
-      return data.userId is string &&
-             data.userId == userId &&
+    function isValidUserProfile(data) {
+      return isValidId(data.userId) &&
              data.businessName is string &&
              data.businessName.size() >= 1 &&
              data.businessName.size() <= 80 &&
@@ -81,9 +76,8 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
-    function isValidLedgerEntry(data, userId) {
-      return data.userId is string &&
-             data.userId == userId &&
+    function isValidLedgerEntry(data) {
+      return isValidId(data.userId) &&
              isValidIsoDate(data.entryDate) &&
              data.type is string &&
              (data.type == 'INCOME' || data.type == 'EXPENSE') &&
@@ -114,9 +108,8 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
-    function isValidDaySession(data, userId, sessionDate) {
-      return data.userId is string &&
-             data.userId == userId &&
+    function isValidDaySession(data, sessionDate) {
+      return isValidId(data.userId) &&
              isValidIsoDate(data.sessionDate) &&
              data.sessionDate == sessionDate &&
              data.status is string &&
@@ -156,9 +149,8 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
-    function isValidAuditLog(data, userId) {
-      return data.userId is string &&
-             data.userId == userId &&
+    function isValidAuditLog(data) {
+      return isValidId(data.userId) &&
              data.action is string &&
              isValidAuditAction(data.action) &&
              data.summary is string &&
@@ -180,152 +172,144 @@ service cloud.firestore {
              data.createdAt <= request.time;
     }
 
-    // Per-user business profile document
-    match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    // Shared global store profile document (visible & editable by all signed-in team members)
+    match /settings/{profileId} {
+      allow get: if isSignedIn() && profileId == 'store_profile';
       allow list: if false;
 
       allow create: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isOwner(userId) &&
+                       profileId == 'store_profile' &&
+                       incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([
                          'userId', 'businessName', 'defaultCurrency', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'businessName', 'defaultCurrency', 'createdAt', 'updatedAt'
                        ]) &&
-                       isValidUserProfile(incoming(), userId);
+                       isValidUserProfile(incoming());
 
       allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isOwner(userId) &&
-                       isValidUserProfile(incoming(), userId) &&
+                       profileId == 'store_profile' &&
+                       isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'businessName', 'defaultCurrency', 'updatedAt'
                        ]);
 
-      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow delete: if false;
+    }
 
-      // User-owned e-commerce ledger entries
-      match /entries/{entryId} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
-        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    // Global shared e-commerce ledger entries (no per-user read filter; any signed-in team member sees & collaborates on the same ledger)
+    match /entries/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn();
 
-        allow create: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(entryId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'entryDate', 'type', 'source', 'amount',
-                           'currencyCode', 'merchantOrNote', 'origin',
-                           'documentType', 'referenceLabel',
-                           'lastEditedByName', 'lastEditedByEmail',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'entryDate', 'type', 'source', 'amount',
-                           'currencyCode', 'merchantOrNote', 'origin',
-                           'documentType', 'referenceLabel',
-                           'lastEditedByName', 'lastEditedByEmail',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidLedgerEntry(incoming(), userId);
+      allow create: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'entryDate', 'type', 'source', 'amount',
+                         'currencyCode', 'merchantOrNote', 'origin',
+                         'documentType', 'referenceLabel',
+                         'lastEditedByName', 'lastEditedByEmail',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'entryDate', 'type', 'source', 'amount',
+                         'currencyCode', 'merchantOrNote', 'origin',
+                         'documentType', 'referenceLabel',
+                         'lastEditedByName', 'lastEditedByEmail',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLedgerEntry(incoming());
 
-        allow update: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(entryId) &&
-                         isOwner(userId) &&
-                         isValidLedgerEntry(incoming(), userId) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly([
-                           'entryDate', 'type', 'source', 'amount',
-                           'currencyCode', 'merchantOrNote', 'origin',
-                           'documentType', 'referenceLabel',
-                           'lastEditedByName', 'lastEditedByEmail',
-                           'updatedAt'
-                         ]);
+      allow update: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       isValidLedgerEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'entryDate', 'type', 'source', 'amount',
+                         'currencyCode', 'merchantOrNote', 'origin',
+                         'documentType', 'referenceLabel',
+                         'lastEditedByName', 'lastEditedByEmail',
+                         'updatedAt'
+                       ]);
 
-        allow delete: if isSignedIn() && isValidId(userId) && isValidId(entryId) && isOwner(userId);
-      }
+      allow delete: if isSignedIn() && isValidId(entryId);
+    }
 
-      // Daily Start Day / Close Day register sessions (CLOSED is terminal)
-      match /daySessions/{sessionDate} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidIsoDate(sessionDate) && isOwner(userId);
-        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    // Global shared Start Day / Close Day register sessions (CLOSED is terminal)
+    match /daySessions/{sessionDate} {
+      allow get: if isSignedIn() && isValidIsoDate(sessionDate);
+      allow list: if isSignedIn();
 
-        allow create: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidIsoDate(sessionDate) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'sessionDate', 'status', 'openingBalance',
-                           'closingIncome', 'closingExpense', 'expectedClosingBalance',
-                           'actualClosingBalance', 'variance', 'currencyCode',
-                           'openingNote', 'closingNote', 'startedByName', 'closedByName',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'sessionDate', 'status', 'openingBalance',
-                           'closingIncome', 'closingExpense', 'expectedClosingBalance',
-                           'actualClosingBalance', 'variance', 'currencyCode',
-                           'openingNote', 'closingNote', 'startedByName', 'closedByName',
-                           'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().status == 'OPEN' &&
-                         isValidDaySession(incoming(), userId, sessionDate);
+      allow create: if isSignedIn() &&
+                       isValidIsoDate(sessionDate) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'sessionDate', 'status', 'openingBalance',
+                         'closingIncome', 'closingExpense', 'expectedClosingBalance',
+                         'actualClosingBalance', 'variance', 'currencyCode',
+                         'openingNote', 'closingNote', 'startedByName', 'closedByName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'sessionDate', 'status', 'openingBalance',
+                         'closingIncome', 'closingExpense', 'expectedClosingBalance',
+                         'actualClosingBalance', 'variance', 'currencyCode',
+                         'openingNote', 'closingNote', 'startedByName', 'closedByName',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().status == 'OPEN' &&
+                       isValidDaySession(incoming(), sessionDate);
 
-        allow update: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidIsoDate(sessionDate) &&
-                         isOwner(userId) &&
-                         isValidDaySession(incoming(), userId, sessionDate) &&
-                         existing().status == 'OPEN' &&
-                         incoming().userId == existing().userId &&
-                         incoming().sessionDate == existing().sessionDate &&
-                         incoming().createdAt == existing().createdAt &&
-                         (
-                           // Action: Close Day (transitions OPEN -> CLOSED)
-                           (incoming().status == 'CLOSED' &&
-                            incoming().diff(existing()).affectedKeys().hasOnly([
-                              'status', 'closingIncome', 'closingExpense',
-                              'expectedClosingBalance', 'actualClosingBalance',
-                              'variance', 'closingNote', 'closedByName', 'startedByName', 'updatedAt'
-                            ])) ||
-                           // Action: Adjust opening float while still OPEN
-                           (incoming().status == 'OPEN' &&
-                            incoming().diff(existing()).affectedKeys().hasOnly([
-                              'openingBalance', 'openingNote', 'currencyCode',
-                              'startedByName', 'closedByName', 'updatedAt'
-                            ]))
-                         );
+      allow update: if isSignedIn() &&
+                       isValidIsoDate(sessionDate) &&
+                       isValidDaySession(incoming(), sessionDate) &&
+                       existing().status == 'OPEN' &&
+                       incoming().userId == existing().userId &&
+                       incoming().sessionDate == existing().sessionDate &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action: Close Day (transitions OPEN -> CLOSED)
+                         (incoming().status == 'CLOSED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'closingIncome', 'closingExpense',
+                            'expectedClosingBalance', 'actualClosingBalance',
+                            'variance', 'closingNote', 'closedByName', 'startedByName', 'updatedAt'
+                          ])) ||
+                         // Action: Adjust opening float while still OPEN
+                         (incoming().status == 'OPEN' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'openingBalance', 'openingNote', 'currencyCode',
+                            'startedByName', 'closedByName', 'updatedAt'
+                          ]))
+                       );
 
-        allow delete: if false;
-      }
+      allow delete: if false;
+    }
 
-      // Immutable append-only audit trail with actor attribution
-      match /auditLogs/{logId} {
-        allow get: if isSignedIn() && isValidId(userId) && isValidId(logId) && isOwner(userId);
-        allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+    // Global shared immutable append-only audit trail with actor attribution
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId);
+      allow list: if isSignedIn();
 
-        allow create: if isSignedIn() &&
-                         isValidId(userId) &&
-                         isValidId(logId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll([
-                           'userId', 'action', 'summary', 'amountDelta',
-                           'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'action', 'summary', 'amountDelta',
-                           'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
-                         ]) &&
-                         isValidAuditLog(incoming(), userId);
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'action', 'summary', 'amountDelta',
+                         'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'action', 'summary', 'amountDelta',
+                         'currencyCode', 'relatedDate', 'actorName', 'actorEmail', 'createdAt'
+                       ]) &&
+                       isValidAuditLog(incoming());
 
-        allow update, delete: if false;
-      }
+      allow update, delete: if false;
     }
   }
 }

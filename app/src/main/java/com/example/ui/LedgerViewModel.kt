@@ -61,7 +61,7 @@ class LedgerViewModel(
     private val currentUserId: String
 ) : ViewModel() {
 
-    val entriesState: StateFlow<LedgerDataState> = repository.observeEntries(currentUserId)
+    val entriesState: StateFlow<LedgerDataState> = repository.observeEntries()
         .map<List<LedgerEntry>, LedgerDataState> { LedgerDataState.Success(it) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -78,7 +78,7 @@ class LedgerViewModel(
             initialValue = LedgerDataState.Loading
         )
 
-    val profileState: StateFlow<UserBusinessProfile> = repository.observeProfile(currentUserId)
+    val profileState: StateFlow<UserBusinessProfile> = repository.observeProfile()
         .map { it ?: UserBusinessProfile(userId = currentUserId) }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
@@ -94,7 +94,7 @@ class LedgerViewModel(
             initialValue = UserBusinessProfile(userId = currentUserId)
         )
 
-    val daySessionsState: StateFlow<List<DaySession>> = repository.observeDaySessions(currentUserId)
+    val daySessionsState: StateFlow<List<DaySession>> = repository.observeDaySessions()
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -109,7 +109,7 @@ class LedgerViewModel(
             initialValue = emptyList()
         )
 
-    val auditLogsState: StateFlow<List<AuditLog>> = repository.observeAuditLogs(currentUserId)
+    val auditLogsState: StateFlow<List<AuditLog>> = repository.observeAuditLogs()
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()

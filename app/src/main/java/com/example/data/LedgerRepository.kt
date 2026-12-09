@@ -50,12 +50,19 @@ class LedgerRepository(
         return resolvedName to email
     }
 
-    fun observeProfile(userId: String): Flow<UserBusinessProfile?> = flow {
+    companion object {
+        private const val COLLECTION_SETTINGS = "settings"
+        private const val DOC_STORE_PROFILE = "store_profile"
+        private const val COLLECTION_ENTRIES = "entries"
+        private const val COLLECTION_DAY_SESSIONS = "daySessions"
+        private const val COLLECTION_AUDIT_LOGS = "auditLogs"
+    }
+
+    fun observeProfile(): Flow<UserBusinessProfile?> = flow {
         val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch for profile stream." }
-        val path = "users/$uid"
+        val path = "$COLLECTION_SETTINGS/$DOC_STORE_PROFILE"
         emitAll(
-            db.collection("users").document(uid)
+            db.collection(COLLECTION_SETTINGS).document(DOC_STORE_PROFILE)
                 .snapshots()
                 .map { snapshot ->
                     if (snapshot.exists()) {
@@ -73,12 +80,11 @@ class LedgerRepository(
         )
     }
 
-    fun observeEntries(userId: String): Flow<List<LedgerEntry>> = flow {
+    fun observeEntries(): Flow<List<LedgerEntry>> = flow {
         val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch for ledger stream." }
-        val path = "users/$uid/entries"
+        val path = COLLECTION_ENTRIES
         emitAll(
-            db.collection("users").document(uid).collection("entries")
+            db.collection(COLLECTION_ENTRIES)
                 .orderBy("entryDate", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snapshot ->
@@ -96,12 +102,11 @@ class LedgerRepository(
         )
     }
 
-    fun observeDaySessions(userId: String): Flow<List<DaySession>> = flow {
+    fun observeDaySessions(): Flow<List<DaySession>> = flow {
         val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch for day sessions stream." }
-        val path = "users/$uid/daySessions"
+        val path = COLLECTION_DAY_SESSIONS
         emitAll(
-            db.collection("users").document(uid).collection("daySessions")
+            db.collection(COLLECTION_DAY_SESSIONS)
                 .orderBy("sessionDate", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snapshot ->
@@ -116,12 +121,11 @@ class LedgerRepository(
         )
     }
 
-    fun observeAuditLogs(userId: String): Flow<List<AuditLog>> = flow {
+    fun observeAuditLogs(): Flow<List<AuditLog>> = flow {
         val uid = requireUserId()
-        check(uid == userId) { "Signed-in user mismatch for audit logs stream." }
-        val path = "users/$uid/auditLogs"
+        val path = COLLECTION_AUDIT_LOGS
         emitAll(
-            db.collection("users").document(uid).collection("auditLogs")
+            db.collection(COLLECTION_AUDIT_LOGS)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .limit(150)
                 .snapshots()
@@ -160,7 +164,7 @@ class LedgerRepository(
         currencyCode: String,
         openingNote: String
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/daySessions/$sessionDate"
+        var docPath = "$COLLECTION_DAY_SESSIONS/$sessionDate"
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
@@ -172,8 +176,7 @@ class LedgerRepository(
             val cleanCurrency = currencyCode.trim().uppercase(Locale.US).ifEmpty { "USD" }.take(8)
             val cleanNote = openingNote.trim().take(300)
 
-            val docRef = db.collection("users").document(uid)
-                .collection("daySessions").document(cleanDate)
+            val docRef = db.collection(COLLECTION_DAY_SESSIONS).document(cleanDate)
             docPath = docRef.path
 
             val existing = docRef.get().await()
@@ -260,7 +263,7 @@ class LedgerRepository(
         currencyCode: String,
         closingNote: String
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/daySessions/$sessionDate"
+        var docPath = "$COLLECTION_DAY_SESSIONS/$sessionDate"
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
@@ -271,8 +274,7 @@ class LedgerRepository(
             val expected = openingBalance + closingIncome - closingExpense
             val variance = actualClosingBalance - expected
 
-            val docRef = db.collection("users").document(uid)
-                .collection("daySessions").document(cleanDate)
+            val docRef = db.collection(COLLECTION_DAY_SESSIONS).document(cleanDate)
             docPath = docRef.path
 
             val existing = docRef.get().await()
@@ -322,12 +324,12 @@ class LedgerRepository(
         entryCount: Int,
         currencyCode: String
     ): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/auditLogs"
+        var path = COLLECTION_AUDIT_LOGS
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
             val cleanCurrency = currencyCode.trim().uppercase(Locale.US).ifEmpty { "USD" }.take(8)
-            val docRef = db.collection("users").document(uid).collection("auditLogs").document()
+            val docRef = db.collection(COLLECTION_AUDIT_LOGS).document()
             path = docRef.path
             docRef.set(
                 buildAuditPayload(
@@ -354,7 +356,7 @@ class LedgerRepository(
         businessName: String,
         defaultCurrency: String
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        var docPath = "$COLLECTION_SETTINGS/$DOC_STORE_PROFILE"
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
@@ -363,7 +365,7 @@ class LedgerRepository(
             require(cleanName.isNotEmpty()) { "Store name cannot be empty." }
             require(cleanCurrency.isNotEmpty()) { "Currency code cannot be empty." }
 
-            val docRef = db.collection("users").document(uid)
+            val docRef = db.collection(COLLECTION_SETTINGS).document(DOC_STORE_PROFILE)
             docPath = docRef.path
             val existing = docRef.get().await()
             val batch = db.batch()
@@ -420,7 +422,7 @@ class LedgerRepository(
         documentType: DocumentType = if (origin == EntryOrigin.SCREENSHOT) DocumentType.RECEIPT_SCREENSHOT else DocumentType.MANUAL_RECORD,
         referenceLabel: String = ""
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/entries"
+        var docPath = COLLECTION_ENTRIES
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
@@ -434,7 +436,7 @@ class LedgerRepository(
                 documentType = documentType,
                 referenceLabel = referenceLabel
             )
-            val docRef = db.collection("users").document(uid).collection("entries").document()
+            val docRef = db.collection(COLLECTION_ENTRIES).document()
             docPath = docRef.path
 
             val batch = db.batch()
@@ -465,14 +467,12 @@ class LedgerRepository(
     }
 
     suspend fun addEntriesBatch(drafts: List<ExtractedEntryDraft>): Result<Int> {
-        val uidPreview = auth.currentUser?.uid ?: "unauthenticated"
-        var path = "users/$uidPreview/entries"
+        val path = COLLECTION_ENTRIES
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
             require(drafts.isNotEmpty()) { "No entries selected to save." }
-            path = "users/$uid/entries"
-            val entriesCol = db.collection("users").document(uid).collection("entries")
+            val entriesCol = db.collection(COLLECTION_ENTRIES)
             val batch = db.batch()
             var count = 0
             var payoutCount = 0
@@ -550,7 +550,7 @@ class LedgerRepository(
         referenceLabel: String = "",
         previousEntry: LedgerEntry? = null
     ): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/entries/$entryId"
+        var docPath = "$COLLECTION_ENTRIES/$entryId"
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
@@ -565,7 +565,7 @@ class LedgerRepository(
                 documentType = documentType,
                 referenceLabel = referenceLabel
             )
-            val docRef = db.collection("users").document(uid).collection("entries").document(entryId)
+            val docRef = db.collection(COLLECTION_ENTRIES).document(entryId)
             docPath = docRef.path
 
             val batch = db.batch()
@@ -647,12 +647,12 @@ class LedgerRepository(
     }
 
     suspend fun deleteEntry(entry: LedgerEntry): Result<Unit> {
-        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/entries/${entry.id}"
+        var docPath = "$COLLECTION_ENTRIES/${entry.id}"
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
             require(entry.id.isNotBlank()) { "Entry ID must not be blank." }
-            val docRef = db.collection("users").document(uid).collection("entries").document(entry.id)
+            val docRef = db.collection(COLLECTION_ENTRIES).document(entry.id)
             docPath = docRef.path
 
             val batch = db.batch()
@@ -691,7 +691,7 @@ class LedgerRepository(
         actorName: String,
         actorEmail: String
     ) {
-        val logRef = db.collection("users").document(uid).collection("auditLogs").document()
+        val logRef = db.collection(COLLECTION_AUDIT_LOGS).document()
         batch.set(
             logRef,
             buildAuditPayload(
