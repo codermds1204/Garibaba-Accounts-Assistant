@@ -133,7 +133,7 @@
     },
     "DaySession": {
       "title": "Shared Daily Cash Register Session",
-      "description": "Tracks shared Start Day opening float and Close Day cash reconciliation totals, variance, and operator names for a specific date across all authenticated team members.",
+      "description": "Tracks shared Start Day opening float and Partner-only Close Day cash reconciliation totals, variance, and operator names for a specific date before 12 AM.",
       "type": "object",
       "properties": {
         "userId": {
@@ -148,7 +148,7 @@
         "status": {
           "type": "string",
           "enum": ["OPEN", "CLOSED"],
-          "description": "Current register session state; CLOSED is terminal."
+          "description": "Current register session state; CLOSED is terminal and may only be set by an authorized partner."
         },
         "openingBalance": {
           "type": "number",
@@ -192,7 +192,7 @@
         },
         "closedByName": {
           "type": "string",
-          "description": "Name of the user who closed and locked the day register (0-80 characters)."
+          "description": "Name of the partner who closed and locked the day register (0-80 characters)."
         },
         "createdAt": {
           "type": "string",
@@ -224,9 +224,84 @@
         "updatedAt"
       ]
     },
+    "AttendanceRecord": {
+      "title": "Workspace Clock In / Clock Out Attendance Record",
+      "description": "Tracks workspace arrival (Clock In) and departure (Clock Out) shifts for partners and employees.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the partner or employee clocking in."
+        },
+        "workDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Date of shift in YYYY-MM-DD format."
+        },
+        "memberName": {
+          "type": "string",
+          "description": "Display name of the partner or employee (1-80 characters)."
+        },
+        "memberEmail": {
+          "type": "string",
+          "description": "Email address of the partner or employee (0-120 characters)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["PARTNER", "EMPLOYEE"],
+          "description": "Company role derived from authorized partner email list."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["CLOCKED_IN", "CLOCKED_OUT"],
+          "description": "Current shift status; CLOCKED_OUT is terminal."
+        },
+        "workspaceNote": {
+          "type": "string",
+          "description": "Workspace location or shift note (0-200 characters)."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Total shift duration in minutes (0 while CLOCKED_IN, 0-1440 on CLOCKED_OUT)."
+        },
+        "clockInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the worker clocked in."
+        },
+        "clockOutAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp set when the worker clocks out (omitted while CLOCKED_IN)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation and clock out."
+        }
+      },
+      "required": [
+        "userId",
+        "workDate",
+        "memberName",
+        "memberEmail",
+        "role",
+        "status",
+        "workspaceNote",
+        "durationMinutes",
+        "clockInAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "AuditLog": {
       "title": "Shared Immutable Audit Log Entry",
-      "description": "Global append-only accounting audit trail event recording who made every change across Start Day, Close Day, scans, edits, deletes, and exports.",
+      "description": "Global append-only accounting audit trail event recording who made every change across Start Day, Close Day, Clock In/Out, scans, edits, deletes, and exports.",
       "type": "object",
       "properties": {
         "userId": {
@@ -238,6 +313,8 @@
           "enum": [
             "DAY_STARTED",
             "DAY_CLOSED",
+            "CLOCK_IN",
+            "CLOCK_OUT",
             "ENTRY_ADDED",
             "SCREENSHOT_SCANNED",
             "ENTRY_UPDATED",
@@ -245,7 +322,7 @@
             "DATA_EXPORTED",
             "SETTINGS_UPDATED"
           ],
-          "description": "Type of accounting action recorded."
+          "description": "Type of accounting or workforce action recorded."
         },
         "summary": {
           "type": "string",
@@ -302,7 +379,11 @@
     },
     "/daySessions/{sessionDate}": {
       "schema": { "$ref": "#/entities/DaySession" },
-      "description": "Global shared daily Start Day and Close Day register reconciliation records keyed by YYYY-MM-DD."
+      "description": "Global shared daily Start Day and Partner-only Close Day register reconciliation records keyed by YYYY-MM-DD."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Global workspace attendance clock-in and clock-out shift records for partners and employees."
     },
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },

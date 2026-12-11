@@ -11,6 +11,15 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isPartner() {
+      return isSignedIn() &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() in [
+               'mohammadsakib1204@gmail.com',
+               'hamimhamimhassanb5@gmail.com'
+             ];
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -53,6 +62,8 @@ service cloud.firestore {
       return action in [
         'DAY_STARTED',
         'DAY_CLOSED',
+        'CLOCK_IN',
+        'CLOCK_OUT',
         'ENTRY_ADDED',
         'SCREENSHOT_SCANNED',
         'ENTRY_UPDATED',
@@ -149,6 +160,33 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidAttendanceRecord(data) {
+      return isValidId(data.userId) &&
+             isValidIsoDate(data.workDate) &&
+             data.memberName is string &&
+             data.memberName.size() >= 1 &&
+             data.memberName.size() <= 80 &&
+             data.memberEmail is string &&
+             data.memberEmail.size() <= 120 &&
+             data.role is string &&
+             (data.role == 'PARTNER' || data.role == 'EMPLOYEE') &&
+             data.status is string &&
+             (data.status == 'CLOCKED_IN' || data.status == 'CLOCKED_OUT') &&
+             data.workspaceNote is string &&
+             data.workspaceNote.size() <= 200 &&
+             data.durationMinutes is int &&
+             data.durationMinutes >= 0 &&
+             data.durationMinutes <= 1440 &&
+             data.clockInAt is timestamp &&
+             data.clockInAt <= request.time &&
+             (!('clockOutAt' in data) ||
+              (data.clockOutAt is timestamp && data.clockOutAt <= request.time)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     function isValidAuditLog(data) {
       return isValidId(data.userId) &&
              data.action is string &&
@@ -200,7 +238,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Global shared e-commerce ledger entries (no per-user read filter; any signed-in team member sees & collaborates on the same ledger)
+    // Global shared e-commerce ledger entries
     match /entries/{entryId} {
       allow get: if isSignedIn() && isValidId(entryId);
       allow list: if isSignedIn();
@@ -240,7 +278,7 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(entryId);
     }
 
-    // Global shared Start Day / Close Day register sessions (CLOSED is terminal)
+    // Global shared Start Day / Partner-only Close Day register sessions (CLOSED is terminal)
     match /daySessions/{sessionDate} {
       allow get: if isSignedIn() && isValidIsoDate(sessionDate);
       allow list: if isSignedIn();
@@ -273,8 +311,9 @@ service cloud.firestore {
                        incoming().sessionDate == existing().sessionDate &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action: Close Day (transitions OPEN -> CLOSED)
-                         (incoming().status == 'CLOSED' &&
+                         // Action: Close Day (Partner-only; transitions OPEN -> CLOSED)
+                         (isPartner() &&
+                          incoming().status == 'CLOSED' &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'status', 'closingIncome', 'closingExpense',
                             'expectedClosingBalance', 'actualClosingBalance',
@@ -287,6 +326,50 @@ service cloud.firestore {
                             'startedByName', 'closedByName', 'updatedAt'
                           ]))
                        );
+
+      allow delete: if false;
+    }
+
+    // Workspace attendance clock-in / clock-out records for partners & employees
+    match /attendance/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId);
+      allow list: if isSignedIn();
+
+      allow create: if isSignedIn() &&
+                       isValidId(recordId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'CLOCKED_IN' &&
+                       incoming().durationMinutes == 0 &&
+                       !('clockOutAt' in incoming()) &&
+                       ((incoming().role == 'PARTNER' && isPartner()) ||
+                        incoming().role == 'EMPLOYEE') &&
+                       incoming().keys().hasAll([
+                         'userId', 'workDate', 'memberName', 'memberEmail', 'role',
+                         'status', 'workspaceNote', 'durationMinutes',
+                         'clockInAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'workDate', 'memberName', 'memberEmail', 'role',
+                         'status', 'workspaceNote', 'durationMinutes',
+                         'clockInAt', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAttendanceRecord(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(recordId) &&
+                       (existing().userId == request.auth.uid || isPartner()) &&
+                       existing().status == 'CLOCKED_IN' &&
+                       incoming().status == 'CLOCKED_OUT' &&
+                       ('clockOutAt' in incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().workDate == existing().workDate &&
+                       incoming().role == existing().role &&
+                       incoming().clockInAt == existing().clockInAt &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'clockOutAt', 'durationMinutes', 'workspaceNote', 'updatedAt'
+                       ]) &&
+                       isValidAttendanceRecord(incoming());
 
       allow delete: if false;
     }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.TableChart
@@ -50,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.CurrencyCatalog
 import com.example.data.DaySession
 import com.example.data.LedgerDateUtils
+import com.example.data.PartnerConfig
 import com.example.ui.theme.LedgerNumericStyles
 import com.example.ui.theme.LedgerTheme
 import java.util.Locale
@@ -331,11 +333,29 @@ fun CloseDayDialog(
                         .testTag("close_day_note_input")
                 )
 
-                Text(
-                    text = "Closing locks today's register in your audit trail so the reconciliation snapshot cannot be tampered with.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mail,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Closing locks today's register and opens Gmail to send the daily report (PNG + CSV + Attendance) to both partners: ${PartnerConfig.PARTNER_EMAILS.joinToString(" & ")}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 if (!errorMessage.isNullOrBlank()) {
                     Text(
@@ -367,7 +387,7 @@ fun CloseDayDialog(
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {
-                    Text("Close & Lock Day")
+                    Text("Close & Email Partners")
                 }
             }
         },
@@ -407,6 +427,7 @@ private fun ReconciliationLine(
 fun ExportOptionsDialog(
     periodLabel: String,
     entryCount: Int,
+    onEmailPartners: () -> Unit,
     onDownloadReportImage: () -> Unit,
     onExportCsv: () -> Unit,
     onOpenGoogleSheets: () -> Unit,
@@ -434,6 +455,17 @@ fun ExportOptionsDialog(
                     text = "$periodLabel · $entryCount ${if (entryCount == 1) "entry" else "entries"} ready to download or share.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                ExportOptionRow(
+                    icon = Icons.Rounded.Mail,
+                    title = "Email Partners (Gmail)",
+                    subtitle = "Send PNG report + CSV + Attendance to both partners",
+                    tag = "export_email_partners_option",
+                    onClick = {
+                        onDismiss()
+                        onEmailPartners()
+                    }
                 )
 
                 ExportOptionRow(

@@ -28,7 +28,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Login
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -67,6 +70,7 @@ import kotlin.math.abs
 private enum class AuditFilter(val label: String) {
     ALL("All Events"),
     REGISTER("Day Register"),
+    ATTENDANCE("Team Clock"),
     ENTRIES("Entries & Scans"),
     EXPORTS("Exports")
 }
@@ -76,6 +80,7 @@ fun AuditTrailScreen(
     daySessions: List<DaySession>,
     auditLogs: List<AuditLog>,
     onOpenExport: () -> Unit,
+    onOpenInsights: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -88,6 +93,9 @@ fun AuditTrailScreen(
             AuditFilter.ALL -> auditLogs
             AuditFilter.REGISTER -> auditLogs.filter {
                 it.parsedAction == AuditAction.DAY_STARTED || it.parsedAction == AuditAction.DAY_CLOSED
+            }
+            AuditFilter.ATTENDANCE -> auditLogs.filter {
+                it.parsedAction == AuditAction.CLOCK_IN || it.parsedAction == AuditAction.CLOCK_OUT
             }
             AuditFilter.ENTRIES -> auditLogs.filter {
                 it.parsedAction == AuditAction.ENTRY_ADDED ||
@@ -124,20 +132,38 @@ fun AuditTrailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, LedgerTheme.colors.cardBorder)
-                ) {
-                    IconButton(
-                        onClick = onOpenExport,
-                        modifier = Modifier.testTag("audit_export_button")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, LedgerTheme.colors.cardBorder)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileDownload,
-                            contentDescription = stringResource(R.string.cd_export),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        IconButton(
+                            onClick = onOpenInsights,
+                            modifier = Modifier.testTag("audit_insights_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PieChart,
+                                contentDescription = stringResource(R.string.nav_insights),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, LedgerTheme.colors.cardBorder)
+                    ) {
+                        IconButton(
+                            onClick = onOpenExport,
+                            modifier = Modifier.testTag("audit_export_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = stringResource(R.string.cd_export),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
             }
@@ -507,5 +533,7 @@ private fun auditStyle(action: AuditAction): Triple<ImageVector, Color, Color> {
         AuditAction.ENTRY_DELETED -> Triple(Icons.Rounded.DeleteOutline, extended.expense, extended.expenseContainer)
         AuditAction.DATA_EXPORTED -> Triple(Icons.Rounded.Download, scheme.secondary, scheme.secondaryContainer)
         AuditAction.SETTINGS_UPDATED -> Triple(Icons.Rounded.Tune, scheme.onSurfaceVariant, scheme.surfaceVariant)
+        AuditAction.CLOCK_IN -> Triple(Icons.Rounded.Login, extended.income, extended.incomeContainer)
+        AuditAction.CLOCK_OUT -> Triple(Icons.Rounded.Logout, scheme.primary, scheme.primaryContainer)
     }
 }

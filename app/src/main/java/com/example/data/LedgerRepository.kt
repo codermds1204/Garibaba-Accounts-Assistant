@@ -55,6 +55,7 @@ class LedgerRepository(
         private const val DOC_STORE_PROFILE = "store_profile"
         private const val COLLECTION_ENTRIES = "entries"
         private const val COLLECTION_DAY_SESSIONS = "daySessions"
+        private const val COLLECTION_ATTENDANCE = "attendance"
         private const val COLLECTION_AUDIT_LOGS = "auditLogs"
     }
 
@@ -139,6 +140,142 @@ class LedgerRepository(
                     handleStreamError(error, uid, OperationType.LIST, path)
                 }
         )
+    }
+
+    fun observeAttendance(): Flow<List<AttendanceRecord>> = flow {
+        val uid = requireUserId()
+        val path = COLLECTION_ATTENDANCE
+        emitAll(
+            db.collection(COLLECTION_ATTENDANCE)
+                .orderBy("clockInAt", Query.Direction.DESCENDING)
+                .limit(120)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        AttendanceRecord::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    handleStreamError(error, uid, OperationType.LIST, path)
+                }
+        )
+    }
+
+    suspend fun clockIn(
+        workspaceNote: String,
+        currencyCode: String
+    ): Result<Unit> {
+        var docPath = COLLECTION_ATTENDANCE
+        return try {
+            val uid = requireUserId()
+            val (actorName, actorEmail) = currentActor()
+            val role = PartnerConfig.roleForEmail(actorEmail)
+            val today = LedgerDateUtils.todayIso()
+            val cleanNote = workspaceNote.trim().ifEmpty { "Main Workspace" }.take(200)
+            val cleanCurrency = currencyCode.trim().uppercase(Locale.US).ifEmpty { "USD" }.take(8)
+
+            val docRef = db.collection(COLLECTION_ATTENDANCE).document()
+            docPath = docRef.path
+
+            val batch = db.batch()
+            batch.set(
+                docRef,
+                mapOf(
+                    "userId" to uid,
+                    "workDate" to today,
+                    "memberName" to actorName,
+                    "memberEmail" to actorEmail,
+                    "role" to role.name,
+                    "status" to AttendanceStatus.CLOCKED_IN.name,
+                    "workspaceNote" to cleanNote,
+                    "durationMinutes" to 0L,
+                    "clockInAt" to FieldValue.serverTimestamp(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            queueAuditLog(
+                batch = batch,
+                uid = uid,
+                action = AuditAction.CLOCK_IN,
+                summary = "$actorName (${role.label}) clocked in at $cleanNote",
+                amountDelta = 0.0,
+                currencyCode = cleanCurrency,
+                relatedDate = today,
+                actorName = actorName,
+                actorEmail = actorEmail
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clockOut(
+        record: AttendanceRecord,
+        closingNote: String,
+        currencyCode: String
+    ): Result<Unit> {
+        var docPath = "$COLLECTION_ATTENDANCE/${record.id}"
+        return try {
+            val uid = requireUserId()
+            val (actorName, actorEmail) = currentActor()
+            require(record.id.isNotBlank()) { "Shift ID must not be blank." }
+            if (record.userId != uid && !PartnerConfig.isPartnerEmail(actorEmail)) {
+                return Result.failure(
+                    IllegalStateException("Only the team member or a partner can clock out this shift.")
+                )
+            }
+            val cleanCurrency = currencyCode.trim().uppercase(Locale.US).ifEmpty { "USD" }.take(8)
+            val startMillis = record.clockInAt?.toDate()?.time ?: System.currentTimeMillis()
+            val elapsedMinutes = ((System.currentTimeMillis() - startMillis) / 60_000L).coerceIn(0L, 1440L)
+            val mergedNote = when {
+                closingNote.isBlank() -> record.workspaceNote
+                record.workspaceNote.isBlank() -> closingNote.trim()
+                else -> "${record.workspaceNote} · ${closingNote.trim()}"
+            }.take(200)
+
+            val docRef = db.collection(COLLECTION_ATTENDANCE).document(record.id)
+            docPath = docRef.path
+
+            val batch = db.batch()
+            batch.update(
+                docRef,
+                mapOf(
+                    "status" to AttendanceStatus.CLOCKED_OUT.name,
+                    "clockOutAt" to FieldValue.serverTimestamp(),
+                    "durationMinutes" to elapsedMinutes,
+                    "workspaceNote" to mergedNote,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            val durationText = LedgerDateUtils.formatDurationMinutes(elapsedMinutes)
+            val targetName = record.memberName.ifBlank { actorName }
+            val bySuffix = if (record.userId != uid) " (recorded by $actorName)" else ""
+            queueAuditLog(
+                batch = batch,
+                uid = uid,
+                action = AuditAction.CLOCK_OUT,
+                summary = "$targetName clocked out after $durationText$bySuffix",
+                amountDelta = 0.0,
+                currencyCode = cleanCurrency,
+                relatedDate = if (LedgerDateUtils.isValidIsoDate(record.workDate)) record.workDate else LedgerDateUtils.todayIso(),
+                actorName = actorName,
+                actorEmail = actorEmail
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
     }
 
     private fun handleStreamError(
@@ -267,6 +404,13 @@ class LedgerRepository(
         return try {
             val uid = requireUserId()
             val (actorName, actorEmail) = currentActor()
+            if (!PartnerConfig.isPartnerEmail(actorEmail)) {
+                return Result.failure(
+                    IllegalStateException(
+                        "Only authorized partners (${PartnerConfig.PARTNER_EMAILS.joinToString(" or ")}) can close the day."
+                    )
+                )
+            }
             val cleanDate = sessionDate.trim()
             require(LedgerDateUtils.isValidIsoDate(cleanDate)) { "Session date must be YYYY-MM-DD." }
             val cleanCurrency = currencyCode.trim().uppercase(Locale.US).ifEmpty { "USD" }.take(8)

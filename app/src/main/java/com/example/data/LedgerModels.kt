@@ -201,9 +201,70 @@ enum class DaySessionStatus(val label: String) {
     }
 }
 
+object PartnerConfig {
+    val PARTNER_EMAILS: List<String> = listOf(
+        "mohammadsakib1204@gmail.com",
+        "hamimhamimhassanb5@gmail.com"
+    )
+
+    fun isPartnerEmail(email: String?): Boolean {
+        val normalized = email?.trim()?.lowercase(Locale.US).orEmpty()
+        return normalized.isNotEmpty() && PARTNER_EMAILS.any { it.equals(normalized, ignoreCase = true) }
+    }
+
+    fun roleForEmail(email: String?): TeamRole =
+        if (isPartnerEmail(email)) TeamRole.PARTNER else TeamRole.EMPLOYEE
+}
+
+enum class TeamRole(val label: String) {
+    PARTNER("Partner"),
+    EMPLOYEE("Employee");
+
+    companion object {
+        fun fromRaw(raw: String?): TeamRole =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: EMPLOYEE
+    }
+}
+
+enum class AttendanceStatus(val label: String) {
+    CLOCKED_IN("Clocked In"),
+    CLOCKED_OUT("Clocked Out");
+
+    companion object {
+        fun fromRaw(raw: String?): AttendanceStatus =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: CLOCKED_IN
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AttendanceRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val workDate: String = "",
+    val memberName: String = "",
+    val memberEmail: String = "",
+    val role: String = TeamRole.EMPLOYEE.name,
+    val status: String = AttendanceStatus.CLOCKED_IN.name,
+    val workspaceNote: String = "",
+    val durationMinutes: Long = 0L,
+    val clockInAt: Timestamp? = null,
+    val clockOutAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val parsedRole: TeamRole
+        get() = TeamRole.fromRaw(role)
+
+    val parsedStatus: AttendanceStatus
+        get() = AttendanceStatus.fromRaw(status)
+}
+
 enum class AuditAction(val label: String) {
     DAY_STARTED("Day Started"),
     DAY_CLOSED("Day Closed"),
+    CLOCK_IN("Clock In"),
+    CLOCK_OUT("Clock Out"),
     ENTRY_ADDED("Entry Added"),
     SCREENSHOT_SCANNED("Screenshot / Payout Scan"),
     ENTRY_UPDATED("Entry Edited"),
@@ -267,6 +328,12 @@ object LedgerDateUtils {
     private val timeDisplayFormat: SimpleDateFormat
         get() = SimpleDateFormat("MMM d · h:mm a", Locale.US)
 
+    private val clockOnlyFormat: SimpleDateFormat
+        get() = SimpleDateFormat("h:mm a", Locale.US)
+
+    private val liveClockFormat: SimpleDateFormat
+        get() = SimpleDateFormat("hh:mm:ss a", Locale.US)
+
     private val isoRegex = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
     fun todayIso(): String = isoFormat.format(Date())
@@ -308,6 +375,62 @@ object LedgerDateUtils {
         } catch (_: Exception) {
             todayIso()
         }
+    }
+
+    fun formatClockTime(timestamp: Timestamp?): String {
+        val date = timestamp?.toDate() ?: return "--:--"
+        return try {
+            clockOnlyFormat.format(date)
+        } catch (_: Exception) {
+            "--:--"
+        }
+    }
+
+    fun formatLiveClock(millis: Long): String {
+        return try {
+            liveClockFormat.format(Date(millis))
+        } catch (_: Exception) {
+            "--:--:--"
+        }
+    }
+
+    fun formatDurationMinutes(minutes: Long): String {
+        val safe = minutes.coerceAtLeast(0L)
+        val hours = safe / 60L
+        val mins = safe % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%dh %02dm", hours, mins)
+        } else {
+            String.format(Locale.US, "%dm", mins)
+        }
+    }
+
+    fun formatElapsedSeconds(elapsedMillis: Long): String {
+        val totalSecs = (elapsedMillis / 1000L).coerceAtLeast(0L)
+        val hours = totalSecs / 3600L
+        val mins = (totalSecs % 3600L) / 60L
+        val secs = totalSecs % 60L
+        return String.format(Locale.US, "%02dh %02dm %02ds", hours, mins, secs)
+    }
+
+    fun timeUntilMidnightLabel(nowMillis: Long = System.currentTimeMillis()): String {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val remainingMinutes = ((cal.timeInMillis - nowMillis) / 60_000L).coerceAtLeast(1L)
+        val hours = remainingMinutes / 60L
+        val mins = remainingMinutes % 60L
+        return if (hours > 0L) "${hours}h ${mins}m left" else "${mins}m left"
+    }
+
+    fun isNearMidnight(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        return cal.get(Calendar.HOUR_OF_DAY) >= 21
     }
 
     fun matchesPeriod(isoDate: String, period: DatePeriodFilter): Boolean {

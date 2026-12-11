@@ -4,13 +4,17 @@
     <string name="sign_in_with_google">Sign in with Google</string>
     <string name="nav_overview">Overview</string>
     <string name="nav_ledger">Ledger</string>
+    <string name="nav_attendance">Clock</string>
+    <string name="nav_assistant">AI</string>
     <string name="nav_insights">Insights</string>
     <string name="nav_audit">Audit</string>
     <string name="action_scan_screenshots">Scan Screenshots</string>
     <string name="action_manual_entry">Manual Entry</string>
     <string name="action_save_entries">Save to Ledger</string>
     <string name="action_start_day">Start Day</string>
-    <string name="action_close_day">Close &amp; Reconcile Day</string>
+    <string name="action_close_day">Close &amp; Email Partners</string>
+    <string name="action_clock_in">Clock In</string>
+    <string name="action_clock_out">Clock Out</string>
     <string name="action_export">Export</string>
     <string name="action_sign_out">Sign Out</string>
     <string name="empty_ledger_title">Your Daily Ledger Awaits</string>
@@ -22,4 +26,9 @@
     <string name="cd_add_manual">Add manual transaction</string>
     <string name="cd_delete_entry">Delete entry</string>
     <string name="cd_close">Close</string>
+    <string name="cd_share_screen_ai">Share current screen with Gemini AI assistant</string>
+    <string name="cd_voice_input">Speak to Gemini AI assistant</string>
+    <string name="cd_send_message">Send message to Gemini AI assistant</string>
+    <string name="cd_attach_screenshot">Attach screenshot to AI assistant</string>
+    <string name="cd_open_insights">Open analytics insights</string>
 </resources>

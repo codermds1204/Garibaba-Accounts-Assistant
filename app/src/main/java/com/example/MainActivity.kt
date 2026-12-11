@@ -1,7 +1,10 @@
 package com.example
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,14 +23,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.rounded.AccessTime
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
@@ -55,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -64,19 +70,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.ai.GaribabaAssistant
 import com.example.ai.ScreenshotExtractor
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
+import com.example.data.DaySession
 import com.example.data.DaySessionStatus
 import com.example.data.DocumentType
 import com.example.data.EntryType
 import com.example.data.LedgerDateUtils
 import com.example.data.LedgerEntry
 import com.example.data.LedgerRepository
+import com.example.data.PartnerConfig
 import com.example.firebase.configureAppCheck
 import com.example.ui.LedgerDataState
 import com.example.ui.LedgerViewModel
 import com.example.ui.ScanUiState
+import com.example.ui.screens.AssistantScreen
+import com.example.ui.screens.AttendanceScreen
 import com.example.ui.screens.AuditTrailScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CloseDayDialog
@@ -97,6 +108,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 
 private enum class LedgerTab(
     val titleRes: Int,
@@ -105,8 +117,34 @@ private enum class LedgerTab(
 ) {
     OVERVIEW(R.string.nav_overview, Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
     LEDGER(R.string.nav_ledger, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
-    INSIGHTS(R.string.nav_insights, Icons.Rounded.PieChart, Icons.Outlined.PieChart),
+    ATTENDANCE(R.string.nav_attendance, Icons.Rounded.AccessTime, Icons.Outlined.AccessTime),
+    ASSISTANT(R.string.nav_assistant, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     AUDIT(R.string.nav_audit, Icons.Rounded.History, Icons.Outlined.History)
+}
+
+private fun captureViewToScaledBitmap(view: View, maxDimension: Int = 1080): Bitmap? {
+    if (view.width <= 0 || view.height <= 0) return null
+    return try {
+        val raw = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(raw)
+        view.draw(canvas)
+        val longest = max(raw.width, raw.height)
+        if (longest <= maxDimension) {
+            raw
+        } else {
+            val scale = maxDimension.toFloat() / longest.toFloat()
+            val scaled = Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * scale).toInt().coerceAtLeast(1),
+                (raw.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+            if (scaled !== raw) raw.recycle()
+            scaled
+        }
+    } catch (_: Exception) {
+        null
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -152,8 +190,14 @@ private fun LedgerSnapRoot() {
 @Composable
 private fun AuthenticatedLedgerShell(user: FirebaseUser) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val currentUserEmail = user.email.orEmpty()
+    val currentUserName = user.displayName?.trim()?.ifEmpty { null }
+        ?: currentUserEmail.substringBefore("@").ifBlank { "Team Member" }
+    val isPartner = remember(currentUserEmail) { PartnerConfig.isPartnerEmail(currentUserEmail) }
 
     val viewModel: LedgerViewModel = viewModel(
         key = user.uid,
@@ -167,7 +211,10 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                 LedgerViewModel(
                     repository = LedgerRepository(db),
                     extractor = ScreenshotExtractor(),
-                    currentUserId = user.uid
+                    assistant = GaribabaAssistant(),
+                    currentUserId = user.uid,
+                    currentUserName = currentUserName,
+                    currentUserEmail = currentUserEmail
                 )
             }
         }
@@ -177,12 +224,17 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
     val profile by viewModel.profileState.collectAsStateWithLifecycle()
     val daySessions by viewModel.daySessionsState.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogsState.collectAsStateWithLifecycle()
+    val attendanceRecords by viewModel.attendanceState.collectAsStateWithLifecycle()
     val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val typeFilter by viewModel.typeFilter.collectAsStateWithLifecycle()
     val sourceFilter by viewModel.sourceFilter.collectAsStateWithLifecycle()
     val documentTypeFilter by viewModel.documentTypeFilter.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val assistantMessages by viewModel.assistantMessages.collectAsStateWithLifecycle()
+    val isAssistantThinking by viewModel.isAssistantThinking.collectAsStateWithLifecycle()
+    val voiceRepliesEnabled by viewModel.voiceRepliesEnabled.collectAsStateWithLifecycle()
+    val pendingAttachment by viewModel.pendingAttachment.collectAsStateWithLifecycle()
 
     val allEntries = (dataState as? LedgerDataState.Success)?.entries.orEmpty()
     val todayIso = remember { LedgerDateUtils.todayIso() }
@@ -195,6 +247,9 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
     val todayEntries = remember(allEntries, todayIso) {
         allEntries.filter { it.entryDate == todayIso }
     }
+    val todayAttendance = remember(attendanceRecords, todayIso) {
+        attendanceRecords.filter { it.workDate == todayIso }
+    }
     val todayIncome = remember(todayEntries) {
         todayEntries.filter { it.parsedType == EntryType.INCOME }.sumOf { it.amount }
     }
@@ -206,6 +261,7 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
     }
 
     var activeTab by rememberSaveable { mutableStateOf(LedgerTab.OVERVIEW) }
+    var showInsightsScreen by rememberSaveable { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<LedgerEntry?>(null) }
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -215,6 +271,50 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
     var pendingCsvSnapshot by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var pendingPngJob by remember { mutableStateOf<(() -> Pair<android.graphics.Bitmap, String>)?>(null) }
     var pendingScanDocType by remember { mutableStateOf(DocumentType.RECEIPT_SCREENSHOT) }
+
+    val dispatchPartnerCloseEmail: (DaySession?) -> Unit = { sessionSnapshot ->
+        val snapEntries = todayEntries.toList()
+        val snapAttendance = todayAttendance.toList()
+        val snapProfile = profile
+        val snapSession = sessionSnapshot ?: todaySession
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                LedgerExporter.sendDailyCloseReportToPartners(
+                    context = context,
+                    businessName = snapProfile.businessName,
+                    currencyCode = snapProfile.defaultCurrency,
+                    sessionDate = snapSession?.sessionDate?.ifBlank { todayIso } ?: todayIso,
+                    dayEntries = snapEntries,
+                    closedSession = snapSession,
+                    dayAttendance = snapAttendance
+                )
+            }
+            res.fold(
+                onSuccess = {
+                    viewModel.logExport(
+                        "Emailed Daily Close Report to Partners (${PartnerConfig.PARTNER_EMAILS.joinToString(", ")})",
+                        snapEntries.size
+                    )
+                    viewModel.showMessage("Gmail opened with daily report for both partners.")
+                },
+                onFailure = { err ->
+                    viewModel.showMessage(err.localizedMessage ?: "Could not open Gmail to send partner report.")
+                }
+            )
+        }
+    }
+
+    val captureAndShareScreenToAi: (String) -> Unit = { label ->
+        val bmp = captureViewToScaledBitmap(rootView)
+        if (bmp != null) {
+            viewModel.attachScreenBitmap(bmp, label)
+            showInsightsScreen = false
+            activeTab = LedgerTab.ASSISTANT
+            viewModel.showMessage("Screen captured & attached to Gemini Assistant.")
+        } else {
+            viewModel.showMessage("Could not capture current screen. Try Attach Screenshot instead.")
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) {
@@ -310,17 +410,20 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                             containerColor = MaterialTheme.colorScheme.surface
                         ) {
                             LedgerTab.entries.forEach { tab ->
-                                val selected = activeTab == tab
+                                val selected = !showInsightsScreen && activeTab == tab
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { activeTab = tab },
+                                    onClick = {
+                                        showInsightsScreen = false
+                                        activeTab = tab
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                             contentDescription = stringResource(tab.titleRes)
                                         )
                                     },
-                                    label = { Text(stringResource(tab.titleRes)) },
+                                    label = { Text(stringResource(tab.titleRes), maxLines = 1) },
                                     modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                                 )
                             }
@@ -328,7 +431,11 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                     }
                 },
                 floatingActionButton = {
-                    if (!useNavRail && scanState is ScanUiState.Idle) {
+                    val showScanFab = !useNavRail &&
+                        scanState is ScanUiState.Idle &&
+                        !showInsightsScreen &&
+                        (activeTab == LedgerTab.OVERVIEW || activeTab == LedgerTab.LEDGER)
+                    if (showScanFab) {
                         ExtendedFloatingActionButton(
                             onClick = launchReceiptPicker,
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -370,10 +477,13 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                         ) {
                             Spacer(modifier = Modifier.weight(1f))
                             LedgerTab.entries.forEach { tab ->
-                                val selected = activeTab == tab
+                                val selected = !showInsightsScreen && activeTab == tab
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { activeTab = tab },
+                                    onClick = {
+                                        showInsightsScreen = false
+                                        activeTab = tab
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -398,66 +508,128 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                             .fillMaxSize()
                             .widthIn(max = 840.dp)
 
-                        when (activeTab) {
-                            LedgerTab.OVERVIEW -> OverviewScreen(
-                                dataState = dataState,
-                                profile = profile,
-                                todaySession = todaySession,
-                                todayIncome = todayIncome,
-                                todayExpense = todayExpense,
-                                selectedPeriod = selectedPeriod,
-                                onSelectPeriod = viewModel::setPeriod,
-                                onStartDayClick = { showStartDayDialog = true },
-                                onCloseDayClick = { showCloseDayDialog = true },
-                                onOpenExport = { showExportDialog = true },
-                                onScanClick = launchReceiptPicker,
-                                onScanPayoutClick = launchPayoutPicker,
-                                onManualAddClick = { showManualDialog = true },
-                                onEntryClick = { entry -> editingEntry = entry },
-                                onChannelClick = { source ->
-                                    viewModel.setSourceFilter(source)
-                                    activeTab = LedgerTab.LEDGER
-                                },
-                                onViewAllClick = { activeTab = LedgerTab.LEDGER },
-                                onOpenSettings = { showSettingsDialog = true },
-                                modifier = contentModifier
-                            )
-                            LedgerTab.LEDGER -> LedgerListScreen(
-                                dataState = dataState,
-                                profile = profile,
-                                selectedPeriod = selectedPeriod,
-                                searchQuery = searchQuery,
-                                typeFilter = typeFilter,
-                                sourceFilter = sourceFilter,
-                                documentTypeFilter = documentTypeFilter,
-                                onSelectPeriod = viewModel::setPeriod,
-                                onSearchChange = viewModel::setSearchQuery,
-                                onSelectType = viewModel::setTypeFilter,
-                                onSelectSource = viewModel::setSourceFilter,
-                                onSelectDocumentType = viewModel::setDocumentTypeFilter,
-                                onEntryClick = { entry -> editingEntry = entry },
-                                onScanClick = launchReceiptPicker,
-                                onManualAddClick = { showManualDialog = true },
-                                onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
-                                modifier = contentModifier
-                            )
-                            LedgerTab.INSIGHTS -> InsightsScreen(
+                        if (showInsightsScreen) {
+                            InsightsScreen(
                                 dataState = dataState,
                                 profile = profile,
                                 selectedPeriod = selectedPeriod,
                                 onSelectPeriod = viewModel::setPeriod,
                                 onScanClick = launchReceiptPicker,
                                 onManualAddClick = { showManualDialog = true },
-                                onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
+                                onNavigateBack = { showInsightsScreen = false },
                                 modifier = contentModifier
                             )
-                            LedgerTab.AUDIT -> AuditTrailScreen(
-                                daySessions = daySessions,
-                                auditLogs = auditLogs,
-                                onOpenExport = { showExportDialog = true },
-                                onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
-                                modifier = contentModifier
-                            )
+                        } else {
+                            when (activeTab) {
+                                LedgerTab.OVERVIEW -> OverviewScreen(
+                                    dataState = dataState,
+                                    profile = profile,
+                                    todaySession = todaySession,
+                                    todayIncome = todayIncome,
+                                    todayExpense = todayExpense,
+                                    isPartner = isPartner,
+                                    selectedPeriod = selectedPeriod,
+                                    onSelectPeriod = viewModel::setPeriod,
+                                    onStartDayClick = { showStartDayDialog = true },
+                                    onCloseDayClick = { showCloseDayDialog = true },
+                                    onEmailPartnersClick = { dispatchPartnerCloseEmail(todaySession) },
+                                    onShareScreenToAi = { captureAndShareScreenToAi("Overview Screen") },
+                                    onOpenInsights = { showInsightsScreen = true },
+                                    onOpenExport = { showExportDialog = true },
+                                    onScanClick = launchReceiptPicker,
+                                    onScanPayoutClick = launchPayoutPicker,
+                                    onManualAddClick = { showManualDialog = true },
+                                    onEntryClick = { entry -> editingEntry = entry },
+                                    onChannelClick = { source ->
+                                        viewModel.setSourceFilter(source)
+                                        activeTab = LedgerTab.LEDGER
+                                    },
+                                    onViewAllClick = { activeTab = LedgerTab.LEDGER },
+                                    onOpenSettings = { showSettingsDialog = true },
+                                    modifier = contentModifier
+                                )
+                                LedgerTab.LEDGER -> LedgerListScreen(
+                                    dataState = dataState,
+                                    profile = profile,
+                                    selectedPeriod = selectedPeriod,
+                                    searchQuery = searchQuery,
+                                    typeFilter = typeFilter,
+                                    sourceFilter = sourceFilter,
+                                    documentTypeFilter = documentTypeFilter,
+                                    onSelectPeriod = viewModel::setPeriod,
+                                    onSearchChange = viewModel::setSearchQuery,
+                                    onSelectType = viewModel::setTypeFilter,
+                                    onSelectSource = viewModel::setSourceFilter,
+                                    onSelectDocumentType = viewModel::setDocumentTypeFilter,
+                                    onEntryClick = { entry -> editingEntry = entry },
+                                    onScanClick = launchReceiptPicker,
+                                    onManualAddClick = { showManualDialog = true },
+                                    onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
+                                    modifier = contentModifier
+                                )
+                                LedgerTab.ATTENDANCE -> AttendanceScreen(
+                                    attendanceRecords = attendanceRecords,
+                                    currentUserId = user.uid,
+                                    currentUserName = currentUserName,
+                                    currentUserEmail = currentUserEmail,
+                                    onClockIn = viewModel::clockIn,
+                                    onClockOut = viewModel::clockOut,
+                                    onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
+                                    modifier = contentModifier
+                                )
+                                LedgerTab.ASSISTANT -> AssistantScreen(
+                                    messages = assistantMessages,
+                                    isThinking = isAssistantThinking,
+                                    voiceRepliesEnabled = voiceRepliesEnabled,
+                                    pendingAttachment = pendingAttachment,
+                                    latestSpokenReply = viewModel.latestSpokenReply,
+                                    onSendPrompt = { prompt ->
+                                        viewModel.sendAssistantMessage(
+                                            prompt = prompt,
+                                            onNavigateTab = { target ->
+                                                when (target) {
+                                                    "INSIGHTS" -> showInsightsScreen = true
+                                                    "OVERVIEW" -> {
+                                                        showInsightsScreen = false
+                                                        activeTab = LedgerTab.OVERVIEW
+                                                    }
+                                                    "LEDGER" -> {
+                                                        showInsightsScreen = false
+                                                        activeTab = LedgerTab.LEDGER
+                                                    }
+                                                    "ATTENDANCE" -> {
+                                                        showInsightsScreen = false
+                                                        activeTab = LedgerTab.ATTENDANCE
+                                                    }
+                                                    "AUDIT" -> {
+                                                        showInsightsScreen = false
+                                                        activeTab = LedgerTab.AUDIT
+                                                    }
+                                                }
+                                            },
+                                            onEmailPartnersReport = { closedSess ->
+                                                dispatchPartnerCloseEmail(closedSess)
+                                            }
+                                        )
+                                    },
+                                    onToggleVoiceReplies = viewModel::toggleVoiceReplies,
+                                    onCaptureAppScreen = { captureAndShareScreenToAi("App Screen") },
+                                    onPickScreenshotUri = { uri -> viewModel.attachImageUri(context, uri) },
+                                    onClearAttachment = viewModel::clearPendingAttachment,
+                                    onClearChat = viewModel::clearAssistantChat,
+                                    onShowNotice = viewModel::showMessage,
+                                    onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
+                                    modifier = contentModifier
+                                )
+                                LedgerTab.AUDIT -> AuditTrailScreen(
+                                    daySessions = daySessions,
+                                    auditLogs = auditLogs,
+                                    onOpenExport = { showExportDialog = true },
+                                    onOpenInsights = { showInsightsScreen = true },
+                                    onNavigateBack = { activeTab = LedgerTab.OVERVIEW },
+                                    modifier = contentModifier
+                                )
+                            }
                         }
                     }
                 }
@@ -526,7 +698,7 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
             )
         }
 
-        // Close & Reconcile Day Dialog
+        // Close & Reconcile Day Dialog (Partner-Only + Auto Gmail Dispatch to Both Partners)
         if (showCloseDayDialog && todaySession != null && todaySession.parsedStatus == DaySessionStatus.OPEN) {
             CloseDayDialog(
                 session = todaySession,
@@ -540,17 +712,34 @@ private fun AuthenticatedLedgerShell(user: FirebaseUser) {
                         todayExpense = todayExpense,
                         actualClosingBalance = actualClose,
                         closingNote = note,
-                        onComplete = onDone
+                        onComplete = { ok, err ->
+                            onDone(ok, err)
+                            if (ok) {
+                                val expected = todaySession.openingBalance + todayIncome - todayExpense
+                                val closedSnapshot = todaySession.copy(
+                                    status = DaySessionStatus.CLOSED.name,
+                                    closingIncome = todayIncome,
+                                    closingExpense = todayExpense,
+                                    expectedClosingBalance = expected,
+                                    actualClosingBalance = actualClose,
+                                    variance = actualClose - expected,
+                                    closingNote = note,
+                                    closedByName = currentUserName
+                                )
+                                dispatchPartnerCloseEmail(closedSnapshot)
+                            }
+                        }
                     )
                 }
             )
         }
 
-        // Export Options Dialog (Report Image PNG / Google Sheets CSV / Share / Clipboard)
+        // Export Options Dialog (Partner Email / Report Image PNG / Google Sheets CSV / Share / Clipboard)
         if (showExportDialog) {
             ExportOptionsDialog(
                 periodLabel = selectedPeriod.label,
                 entryCount = periodFilteredEntries.size,
+                onEmailPartners = { dispatchPartnerCloseEmail(todaySession) },
                 onDownloadReportImage = {
                     val snapshotEntries = periodFilteredEntries.toList()
                     val snapshotSession = todaySession

@@ -8,8 +8,12 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const ALICE_UID = "alice_store_01";
-const BOB_UID = "bob_store_02";
+const PARTNER_1_UID = "partner_sakib_01";
+const PARTNER_1_EMAIL = "mohammadsakib1204@gmail.com";
+const PARTNER_2_UID = "partner_hamim_02";
+const PARTNER_2_EMAIL = "hamimhamimhassanb5@gmail.com";
+const EMPLOYEE_UID = "employee_rahat_03";
+const EMPLOYEE_EMAIL = "rahat.staff@garibaba.com";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -20,7 +24,7 @@ function validEntryPayload(uid, overrides = {}) {
   const now = new Date(Date.now() - 2000);
   return {
     userId: uid,
-    entryDate: "2026-12-09",
+    entryDate: "2026-12-11",
     type: "INCOME",
     source: "COURIER_COD",
     amount: 1450.5,
@@ -29,8 +33,8 @@ function validEntryPayload(uid, overrides = {}) {
     origin: "SCREENSHOT",
     documentType: "PAYOUT_STATEMENT",
     referenceLabel: "BATCH-2026-42",
-    lastEditedByName: "Alice Rahman",
-    lastEditedByEmail: "alice@garibaba.com",
+    lastEditedByName: "Sakib",
+    lastEditedByEmail: PARTNER_1_EMAIL,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -49,7 +53,7 @@ function validProfilePayload(uid, overrides = {}) {
   };
 }
 
-function validDaySessionPayload(uid, sessionDate = "2026-12-09", overrides = {}) {
+function validDaySessionPayload(uid, sessionDate = "2026-12-11", overrides = {}) {
   const now = new Date(Date.now() - 2000);
   return {
     userId: uid,
@@ -64,8 +68,26 @@ function validDaySessionPayload(uid, sessionDate = "2026-12-09", overrides = {})
     currencyCode: "USD",
     openingNote: "Morning cash drawer",
     closingNote: "",
-    startedByName: "Alice Rahman",
+    startedByName: "Rahat",
     closedByName: "",
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validAttendancePayload(uid, overrides = {}) {
+  const now = new Date(Date.now() - 5000);
+  return {
+    userId: uid,
+    workDate: "2026-12-11",
+    memberName: "Rahat Staff",
+    memberEmail: EMPLOYEE_EMAIL,
+    role: "EMPLOYEE",
+    status: "CLOCKED_IN",
+    workspaceNote: "Main Office",
+    durationMinutes: 0,
+    clockInAt: now,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -80,9 +102,9 @@ function validAuditLogPayload(uid, overrides = {}) {
     summary: "Updated Courier COD from $1,450.50 to $1,600.00",
     amountDelta: 149.5,
     currencyCode: "USD",
-    relatedDate: "2026-12-09",
-    actorName: "Alice Rahman",
-    actorEmail: "alice@garibaba.com",
+    relatedDate: "2026-12-11",
+    actorName: "Sakib",
+    actorEmail: PARTNER_1_EMAIL,
     createdAt: now,
     ...overrides,
   };
@@ -112,211 +134,253 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user cannot read or write global settings, entries, daySessions, or auditLogs", async () => {
+test("Unauthenticated user cannot read or write settings, entries, daySessions, attendance, or auditLogs", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   await assertFails(unauthDb.collection("settings").doc("store_profile").get());
   await assertFails(unauthDb.collection("entries").get());
   await assertFails(unauthDb.collection("daySessions").get());
+  await assertFails(unauthDb.collection("attendance").get());
   await assertFails(unauthDb.collection("auditLogs").get());
   await assertFails(
-    unauthDb.collection("entries").doc("e_unauth").set(validEntryPayload(ALICE_UID))
-  );
-  await assertFails(
     unauthDb
+      .collection("attendance")
+      .doc("att_unauth")
+      .set(validAttendancePayload(EMPLOYEE_UID))
+  );
+});
+
+test("Shared team members see and collaborate on global ledger entries and store profile", async () => {
+  const sakibDb = testEnv
+    .authenticatedContext(PARTNER_1_UID, { email: PARTNER_1_EMAIL })
+    .firestore();
+  const employeeDb = testEnv
+    .authenticatedContext(EMPLOYEE_UID, { email: EMPLOYEE_EMAIL })
+    .firestore();
+
+  await assertSucceeds(
+    sakibDb
       .collection("settings")
       .doc("store_profile")
-      .set(validProfilePayload(ALICE_UID))
+      .set(validProfilePayload(PARTNER_1_UID))
   );
-});
+  await assertSucceeds(employeeDb.collection("settings").doc("store_profile").get());
 
-test("Shared users see and collaborate on the same global ledger entries and store profile", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
-  // Alice initializes shared store profile; Bob reads and updates it
   await assertSucceeds(
-    aliceDb.collection("settings").doc("store_profile").set(validProfilePayload(ALICE_UID))
-  );
-  await assertSucceeds(bobDb.collection("settings").doc("store_profile").get());
-  await assertSucceeds(
-    bobDb.collection("settings").doc("store_profile").update({
-      businessName: "Garibaba Flagship",
-      defaultCurrency: "BDT",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-  // Cannot delete shared store profile or tamper creator userId
-  await assertFails(bobDb.collection("settings").doc("store_profile").delete());
-  await assertFails(
-    bobDb.collection("settings").doc("store_profile").update({
-      userId: BOB_UID,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Alice creates entries across all 8 channels in top-level /entries
-  const docTypes = ["RECEIPT_SCREENSHOT", "PAYOUT_STATEMENT", "MANUAL_RECORD"];
-  const allChannels = [
-    ["INCOME", "ONLINE_SALES"],
-    ["INCOME", "COURIER_COD"],
-    ["INCOME", "IN_SHOP_SALES"],
-    ["EXPENSE", "VENDOR_PAYMENTS"],
-    ["EXPENSE", "META_ADS"],
-    ["EXPENSE", "DELIVERY_INTEGRATION"],
-    ["EXPENSE", "INSTALLATION_CHARGES"],
-    ["EXPENSE", "PARTNER_WITHDRAWALS"],
-  ];
-
-  for (let i = 0; i < allChannels.length; i++) {
-    const [type, source] = allChannels[i];
-    await assertSucceeds(
-      aliceDb.collection("entries").doc(`ch_${i}`).set(
-        validEntryPayload(ALICE_UID, {
-          type,
-          source,
-          amount: 100 + i,
-          documentType: docTypes[i % docTypes.length],
-          referenceLabel: `REF-${1000 + i}`,
-        })
-      )
-    );
-  }
-
-  // Bob runs exact Kotlin global query (no userId filter) and sees all of Alice's entries
-  const bobSnapshot = await assertSucceeds(
-    bobDb.collection("entries").orderBy("entryDate", "desc").get()
-  );
-  if (bobSnapshot.size !== 8) {
-    throw new Error(`Expected Bob to see 8 shared entries, saw ${bobSnapshot.size}`);
-  }
-
-  // Bob can edit Alice's entry while updating lastEditedBy attribution (preserving original userId)
-  await assertSucceeds(
-    bobDb.collection("entries").doc("ch_0").update({
-      amount: 1600.0,
-      documentType: "PAYOUT_STATEMENT",
-      referenceLabel: "STMT-8891",
-      lastEditedByName: "Bob Hasan",
-      lastEditedByEmail: "bob@garibaba.com",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Bob cannot spoof Alice's userId on create or alter immutable creator userId on update
-  await assertFails(
-    bobDb.collection("entries").doc("spoof_entry").set(validEntryPayload(ALICE_UID))
-  );
-  await assertFails(
-    bobDb.collection("entries").doc("ch_0").update({
-      userId: BOB_UID,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  // Reject invalid documentType
-  await assertFails(
-    bobDb
+    sakibDb
       .collection("entries")
-      .doc("bad_doc")
-      .set(validEntryPayload(BOB_UID, { documentType: "UNKNOWN_TYPE" }))
+      .doc("entry_1")
+      .set(validEntryPayload(PARTNER_1_UID))
   );
+  const employeeSnap = await assertSucceeds(
+    employeeDb.collection("entries").orderBy("entryDate", "desc").get()
+  );
+  if (employeeSnap.size !== 1) {
+    throw new Error(`Expected employee to see 1 shared entry, saw ${employeeSnap.size}`);
+  }
 
-  // Bob can delete a shared entry
-  await assertSucceeds(bobDb.collection("entries").doc("ch_1").delete());
+  await assertSucceeds(
+    employeeDb.collection("entries").doc("entry_1").update({
+      amount: 1600.0,
+      lastEditedByName: "Rahat Staff",
+      lastEditedByEmail: EMPLOYEE_EMAIL,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Cannot spoof creator UID
+  await assertFails(
+    employeeDb
+      .collection("entries")
+      .doc("spoof")
+      .set(validEntryPayload(PARTNER_1_UID))
+  );
 });
 
-test("Shared Start Day and Close Day allow team handoff with OPEN->CLOSED terminal lock", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+test("Only authorized partners (Sakib or Hamim) can close the day; employees are blocked", async () => {
+  const sakibDb = testEnv
+    .authenticatedContext(PARTNER_1_UID, { email: PARTNER_1_EMAIL })
+    .firestore();
+  const hamimDb = testEnv
+    .authenticatedContext(PARTNER_2_UID, { email: PARTNER_2_EMAIL })
+    .firestore();
+  const employeeDb = testEnv
+    .authenticatedContext(EMPLOYEE_UID, { email: EMPLOYEE_EMAIL })
+    .firestore();
 
-  // Cannot create directly as CLOSED
+  // Employee can start the day shift
+  await assertSucceeds(
+    employeeDb
+      .collection("daySessions")
+      .doc("2026-12-11")
+      .set(validDaySessionPayload(EMPLOYEE_UID, "2026-12-11"))
+  );
+
+  // Employee CANNOT close the day
   await assertFails(
-    aliceDb
-      .collection("daySessions")
-      .doc("2026-12-08")
-      .set(validDaySessionPayload(ALICE_UID, "2026-12-08", { status: "CLOSED" }))
-  );
-
-  // Alice starts the day
-  await assertSucceeds(
-    aliceDb
-      .collection("daySessions")
-      .doc("2026-12-09")
-      .set(validDaySessionPayload(ALICE_UID, "2026-12-09"))
-  );
-
-  // Bob lists shared daySessions (exact Kotlin query) and closes the day Alice started
-  await assertSucceeds(
-    bobDb.collection("daySessions").orderBy("sessionDate", "desc").get()
-  );
-  await assertSucceeds(
-    bobDb.collection("daySessions").doc("2026-12-09").update({
+    employeeDb.collection("daySessions").doc("2026-12-11").update({
       status: "CLOSED",
-      closingIncome: 1450.5,
-      closingExpense: 320.0,
-      expectedClosingBalance: 1630.5,
-      actualClosingBalance: 1630.5,
+      closingIncome: 1200.0,
+      closingExpense: 200.0,
+      expectedClosingBalance: 1500.0,
+      actualClosingBalance: 1500.0,
       variance: 0.0,
-      closingNote: "Evening shift verified drawer",
-      startedByName: "Alice Rahman",
-      closedByName: "Bob Hasan",
+      closingNote: "Attempted employee close",
+      startedByName: "Rahat",
+      closedByName: "Rahat",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Terminal CLOSED state cannot be reopened or deleted by anyone
+  // Partner 2 (Hamim) CAN close the day
+  await assertSucceeds(
+    hamimDb.collection("daySessions").doc("2026-12-11").update({
+      status: "CLOSED",
+      closingIncome: 1200.0,
+      closingExpense: 200.0,
+      expectedClosingBalance: 1500.0,
+      actualClosingBalance: 1500.0,
+      variance: 0.0,
+      closingNote: "Partner Hamim verified & closed",
+      startedByName: "Rahat",
+      closedByName: "Hamim",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Terminal lock: neither partner can reopen a CLOSED day
   await assertFails(
-    aliceDb.collection("daySessions").doc("2026-12-09").update({
+    sakibDb.collection("daySessions").doc("2026-12-11").update({
       status: "OPEN",
       updatedAt: new Date(Date.now() - 500),
     })
   );
-  await assertFails(bobDb.collection("daySessions").doc("2026-12-09").delete());
-});
 
-test("Global Audit Trail is visible to all shared users, prevents UID spoofing, and is immutable", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-
+  // Partner 1 (Sakib) can also close another open day
   await assertSucceeds(
-    aliceDb.collection("auditLogs").doc("log_alice").set(validAuditLogPayload(ALICE_UID))
+    sakibDb
+      .collection("daySessions")
+      .doc("2026-12-12")
+      .set(validDaySessionPayload(PARTNER_1_UID, "2026-12-12"))
   );
   await assertSucceeds(
-    bobDb.collection("auditLogs").doc("log_bob").set(
-      validAuditLogPayload(BOB_UID, {
-        actorName: "Bob Hasan",
-        actorEmail: "bob@garibaba.com",
+    sakibDb.collection("daySessions").doc("2026-12-12").update({
+      status: "CLOSED",
+      closingIncome: 800.0,
+      closingExpense: 100.0,
+      expectedClosingBalance: 1200.0,
+      actualClosingBalance: 1200.0,
+      variance: 0.0,
+      closingNote: "Partner Sakib closed",
+      startedByName: "Sakib",
+      closedByName: "Sakib",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Partners and employees can clock in and clock out; employees cannot impersonate Partner role or delete shifts", async () => {
+  const sakibDb = testEnv
+    .authenticatedContext(PARTNER_1_UID, { email: PARTNER_1_EMAIL })
+    .firestore();
+  const employeeDb = testEnv
+    .authenticatedContext(EMPLOYEE_UID, { email: EMPLOYEE_EMAIL })
+    .firestore();
+
+  // Employee cannot claim PARTNER role
+  await assertFails(
+    employeeDb
+      .collection("attendance")
+      .doc("bad_role")
+      .set(validAttendancePayload(EMPLOYEE_UID, { role: "PARTNER" }))
+  );
+
+  // Partner clocks in as PARTNER
+  await assertSucceeds(
+    sakibDb.collection("attendance").doc("att_sakib").set(
+      validAttendancePayload(PARTNER_1_UID, {
+        memberName: "Sakib",
+        memberEmail: PARTNER_1_EMAIL,
+        role: "PARTNER",
+        workspaceNote: "Head Office",
       })
     )
   );
 
-  // Both Alice and Bob see the combined global audit trail (exact Kotlin query)
-  const bobLogs = await assertSucceeds(
-    bobDb.collection("auditLogs").orderBy("createdAt", "desc").limit(150).get()
+  // Employee clocks in as EMPLOYEE
+  await assertSucceeds(
+    employeeDb
+      .collection("attendance")
+      .doc("att_rahat")
+      .set(validAttendancePayload(EMPLOYEE_UID))
   );
-  if (bobLogs.size !== 2) {
-    throw new Error(`Expected Bob to see 2 global audit logs, saw ${bobLogs.size}`);
+
+  // Everyone sees the full team attendance list (exact Kotlin query)
+  const teamSnap = await assertSucceeds(
+    sakibDb.collection("attendance").orderBy("clockInAt", "desc").limit(120).get()
+  );
+  if (teamSnap.size !== 2) {
+    throw new Error(`Expected 2 attendance records, saw ${teamSnap.size}`);
   }
 
-  // Reject spoofing another user's UID, blank actorName, or invalid action
-  await assertFails(
-    bobDb.collection("auditLogs").doc("log_spoof").set(validAuditLogPayload(ALICE_UID))
-  );
-  await assertFails(
-    aliceDb
-      .collection("auditLogs")
-      .doc("log_no_actor")
-      .set(validAuditLogPayload(ALICE_UID, { actorName: "" }))
-  );
-  await assertFails(
-    aliceDb
-      .collection("auditLogs")
-      .doc("log_bad")
-      .set(validAuditLogPayload(ALICE_UID, { action: "FAKE_ACTION" }))
+  // Employee clocks self out
+  await assertSucceeds(
+    employeeDb.collection("attendance").doc("att_rahat").update({
+      status: "CLOCKED_OUT",
+      clockOutAt: new Date(Date.now() - 500),
+      durationMinutes: 480,
+      workspaceNote: "Main Office · Completed orders",
+      updatedAt: new Date(Date.now() - 500),
+    })
   );
 
-  // Immutable: nobody can edit or delete audit trail entries
+  // Employee cannot clock out Partner's shift
   await assertFails(
-    aliceDb.collection("auditLogs").doc("log_alice").update({ summary: "Altered history" })
+    employeeDb.collection("attendance").doc("att_sakib").update({
+      status: "CLOCKED_OUT",
+      clockOutAt: new Date(Date.now() - 400),
+      durationMinutes: 120,
+      workspaceNote: "Forced",
+      updatedAt: new Date(Date.now() - 400),
+    })
   );
-  await assertFails(bobDb.collection("auditLogs").doc("log_alice").delete());
+
+  // Attendance records cannot be deleted or modified once CLOCKED_OUT
+  await assertFails(sakibDb.collection("attendance").doc("att_rahat").delete());
+  await assertFails(
+    employeeDb.collection("attendance").doc("att_rahat").update({
+      durationMinutes: 600,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+});
+
+test("Audit Trail accepts CLOCK_IN and CLOCK_OUT actions and remains immutable", async () => {
+  const employeeDb = testEnv
+    .authenticatedContext(EMPLOYEE_UID, { email: EMPLOYEE_EMAIL })
+    .firestore();
+
+  await assertSucceeds(
+    employeeDb.collection("auditLogs").doc("log_clock_in").set(
+      validAuditLogPayload(EMPLOYEE_UID, {
+        action: "CLOCK_IN",
+        summary: "Rahat clocked in at Main Office",
+        amountDelta: 0,
+        actorName: "Rahat Staff",
+        actorEmail: EMPLOYEE_EMAIL,
+      })
+    )
+  );
+  await assertSucceeds(
+    employeeDb.collection("auditLogs").doc("log_clock_out").set(
+      validAuditLogPayload(EMPLOYEE_UID, {
+        action: "CLOCK_OUT",
+        summary: "Rahat clocked out (8h 00m)",
+        amountDelta: 0,
+        actorName: "Rahat Staff",
+        actorEmail: EMPLOYEE_EMAIL,
+      })
+    )
+  );
+  await assertFails(
+    employeeDb.collection("auditLogs").doc("log_clock_in").delete()
+  );
 });

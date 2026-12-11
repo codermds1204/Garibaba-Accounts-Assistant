@@ -608,6 +608,102 @@ object LedgerExporter {
         context.startActivity(chooser)
     }
 
+    fun sendDailyCloseReportToPartners(
+        context: Context,
+        businessName: String,
+        currencyCode: String,
+        sessionDate: String,
+        dayEntries: List<LedgerEntry>,
+        closedSession: DaySession?,
+        dayAttendance: List<com.example.data.AttendanceRecord>,
+        partnerEmails: List<String> = com.example.data.PartnerConfig.PARTNER_EMAILS
+    ): Result<Unit> {
+        var reportImage: Bitmap? = null
+        return try {
+            val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val pngFile = File(exportDir, "garibaba_close_$sessionDate.png")
+            val csvFile = File(exportDir, "garibaba_close_$sessionDate.csv")
+
+            reportImage = renderDailyReportBitmap(
+                businessName = businessName,
+                periodLabel = "Daily Close ($sessionDate)",
+                currencyCode = currencyCode,
+                entries = dayEntries,
+                todaySession = closedSession
+            )
+            FileOutputStream(pngFile).use { stream ->
+                check(reportImage.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "Could not save PNG report."
+                }
+                stream.flush()
+            }
+            csvFile.writeText(buildCsv(dayEntries), Charsets.UTF_8)
+
+            val authority = "${context.packageName}.fileprovider"
+            val pngUri = FileProvider.getUriForFile(context, authority, pngFile)
+            val csvUri = FileProvider.getUriForFile(context, authority, csvFile)
+
+            val reportBody = buildString {
+                append(
+                    buildTextSummary(
+                        businessName = businessName,
+                        periodLabel = "Daily Close ($sessionDate)",
+                        currencyCode = currencyCode,
+                        entries = dayEntries,
+                        todaySession = closedSession
+                    )
+                )
+                appendLine()
+                appendLine("Workspace Attendance ($sessionDate):")
+                if (dayAttendance.isEmpty()) {
+                    appendLine("  - No shifts recorded.")
+                } else {
+                    dayAttendance.forEach { rec ->
+                        val startStr = LedgerDateUtils.formatClockTime(rec.clockInAt)
+                        val endStr = if (rec.parsedStatus == com.example.data.AttendanceStatus.CLOCKED_OUT) {
+                            "${LedgerDateUtils.formatClockTime(rec.clockOutAt)} (${LedgerDateUtils.formatDurationMinutes(rec.durationMinutes)})"
+                        } else {
+                            "Active on shift"
+                        }
+                        appendLine("  - ${rec.memberName} (${rec.parsedRole.label}): $startStr to $endStr | ${rec.workspaceNote}")
+                    }
+                }
+            }
+
+            val uris = ArrayList<Uri>(listOf(pngUri, csvUri))
+            val emailSubject = "${businessName.ifBlank { "Garibaba Finance" }} Daily Close Report - $sessionDate"
+
+            val emailIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "message/rfc822"
+                putExtra(Intent.EXTRA_EMAIL, partnerEmails.toTypedArray())
+                putExtra(Intent.EXTRA_SUBJECT, emailSubject)
+                putExtra(Intent.EXTRA_TEXT, reportBody)
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                clipData = ClipData.newRawUri("Report PNG", pngUri).apply {
+                    addItem(ClipData.Item(csvUri))
+                }
+            }
+
+            val gmailDirect = Intent(emailIntent).apply { setPackage("com.google.android.gm") }
+            val launchIntent = if (gmailDirect.resolveActivity(context.packageManager) != null) {
+                gmailDirect.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            } else {
+                emailIntent.type = "*/*"
+                Intent.createChooser(emailIntent, "Email Daily Report to Partners")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(launchIntent)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            if (reportImage != null && !reportImage.isRecycled) {
+                reportImage.recycle()
+            }
+        }
+    }
+
     fun copyToClipboard(context: Context, label: String, text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))

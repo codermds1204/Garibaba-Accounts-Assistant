@@ -21,10 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenShare
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,7 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +62,9 @@ import com.example.data.EntrySource
 import com.example.data.EntryType
 import com.example.data.LedgerDateUtils
 import com.example.data.LedgerEntry
+import com.example.data.PartnerConfig
 import com.example.data.UserBusinessProfile
+import kotlinx.coroutines.delay
 import com.example.ui.LedgerDataState
 import com.example.ui.components.EmptyLedgerCard
 import com.example.ui.components.HeroBalanceVaultCard
@@ -72,10 +82,14 @@ fun OverviewScreen(
     todaySession: DaySession?,
     todayIncome: Double,
     todayExpense: Double,
+    isPartner: Boolean,
     selectedPeriod: DatePeriodFilter,
     onSelectPeriod: (DatePeriodFilter) -> Unit,
     onStartDayClick: () -> Unit,
     onCloseDayClick: () -> Unit,
+    onEmailPartnersClick: () -> Unit,
+    onShareScreenToAi: () -> Unit,
+    onOpenInsights: () -> Unit,
     onOpenExport: () -> Unit,
     onScanClick: () -> Unit,
     onScanPayoutClick: () -> Unit,
@@ -129,7 +143,39 @@ fun OverviewScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, LedgerTheme.colors.cardBorder)
+                    ) {
+                        IconButton(
+                            onClick = onShareScreenToAi,
+                            modifier = Modifier.testTag("overview_share_screen_ai")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ScreenShare,
+                                contentDescription = stringResource(R.string.cd_share_screen_ai),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, LedgerTheme.colors.cardBorder)
+                    ) {
+                        IconButton(
+                            onClick = onOpenInsights,
+                            modifier = Modifier.testTag("overview_insights_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PieChart,
+                                contentDescription = stringResource(R.string.nav_insights),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -188,15 +234,17 @@ fun OverviewScreen(
             )
         }
 
-        // Daily Cash Register (Start Day / Close Day)
+        // Daily Cash Register (Start Day / Partner Close Day before 12 AM)
         item(key = "daily_register") {
             DailyCashRegisterCard(
                 todaySession = todaySession,
                 todayIncome = todayIncome,
                 todayExpense = todayExpense,
                 currencyCode = profile.defaultCurrency,
+                isPartner = isPartner,
                 onStartDayClick = onStartDayClick,
                 onCloseDayClick = onCloseDayClick,
+                onEmailPartnersClick = onEmailPartnersClick,
                 onExportClick = onOpenExport
             )
         }
@@ -387,12 +435,23 @@ private fun DailyCashRegisterCard(
     todayIncome: Double,
     todayExpense: Double,
     currencyCode: String,
+    isPartner: Boolean,
     onStartDayClick: () -> Unit,
     onCloseDayClick: () -> Unit,
+    onEmailPartnersClick: () -> Unit,
     onExportClick: () -> Unit
 ) {
     val extended = LedgerTheme.colors
     val todayLabel = remember { LedgerDateUtils.formatShortDate(LedgerDateUtils.todayIso()) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val midnightCountdown = remember(nowMs) { LedgerDateUtils.timeUntilMidnightLabel(nowMs) }
+    val urgentMidnight = remember(nowMs) { LedgerDateUtils.isNearMidnight(nowMs) }
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -516,27 +575,82 @@ private fun DailyCashRegisterCard(
                         )
                     }
 
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Pre-12:00 AM Partner Close Reminder Strip
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (urgentMidnight) extended.expenseContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccessTime,
+                                contentDescription = null,
+                                tint = if (urgentMidnight) extended.expense else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Partner close required before 12:00 AM · $midnightCountdown",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (urgentMidnight) extended.expense else MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Button(
-                        onClick = onCloseDayClick,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("close_day_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.action_close_day))
+                    if (isPartner) {
+                        Button(
+                            onClick = onCloseDayClick,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("close_day_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.action_close_day))
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("partner_close_restricted_notice")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Only partners (${PartnerConfig.PARTNER_EMAILS.joinToString(" or ")}) can close the day and send the Gmail report.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -551,7 +665,8 @@ private fun DailyCashRegisterCard(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -577,11 +692,39 @@ private fun DailyCashRegisterCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onEmailPartnersClick,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .testTag("closed_day_email_partners_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mail,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Email Partners", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         OutlinedButton(
                             onClick = onExportClick,
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, extended.cardBorder),
-                            modifier = Modifier.testTag("closed_day_export_button")
+                            modifier = Modifier
+                                .height(44.dp)
+                                .testTag("closed_day_export_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.FileDownload,
